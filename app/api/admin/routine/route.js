@@ -3,7 +3,7 @@ import connectDB from '@/lib/mongodb';
 import DataCollect from '@/models/DataCollect';
 import Routine from '@/models/Routine';
 import { extractRoutineFromImage } from '@/lib/gemini';
-import { cookies } from 'next/headers';
+import { getAdminFromSession } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,9 +20,7 @@ function formatRoutineSummary(name, slots) {
 }
 
 async function isAuthenticated() {
-    const cookieStore = await cookies();
-    const sessionCookie = cookieStore.get('admin_session');
-    return !!sessionCookie;
+    return !!(await getAdminFromSession());
 }
 
 export async function GET(req) {

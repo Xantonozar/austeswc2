@@ -1,8 +1,16 @@
 import connectDB from '@/lib/mongodb';
 import Competition from '@/models/Competition';
+import { getAdminFromSession } from '@/lib/auth';
+
+
+async function unauthorized() {
+    return (await getAdminFromSession()) ? null : new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+}
 
 export async function POST(req) {
     try {
+        const denied = await unauthorized();
+        if (denied) return denied;
         await connectDB();
 
         const participants = await Competition.find({ type: 'eco-frame' }).sort({ createdAt: -1 }).lean();

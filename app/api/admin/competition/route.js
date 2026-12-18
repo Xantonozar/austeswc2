@@ -1,9 +1,17 @@
 import connectDB from '@/lib/mongodb';
 import Competition from '@/models/Competition';
+import { getAdminFromSession } from '@/lib/auth';
 
 // Get all competitors
+
+async function unauthorized() {
+    return (await getAdminFromSession()) ? null : new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+}
+
 export async function GET(req) {
     try {
+        const denied = await unauthorized();
+        if (denied) return denied;
         await connectDB();
         const url = new URL(req.url);
         const type = url.searchParams.get('type');
@@ -27,6 +35,8 @@ export async function GET(req) {
 // Update status (e.g. select for round 2, verify payment, eliminate)
 export async function PATCH(req) {
     try {
+        const denied = await unauthorized();
+        if (denied) return denied;
         await connectDB();
         const body = await req.json();
         const { id, status, paymentVerified, bkashTxId, paymentVerifiedRound2, bkashTxIdRound2, paymentMethod, paymentMethodRound2, photoIndex, photoSelected } = body;
@@ -117,6 +127,8 @@ export async function PATCH(req) {
 // Delete a competitor
 export async function DELETE(req) {
     try {
+        const denied = await unauthorized();
+        if (denied) return denied;
         await connectDB();
         const url = new URL(req.url);
         const id = url.searchParams.get('id');

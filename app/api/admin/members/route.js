@@ -1,15 +1,13 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/mongodb';
 import Member from '@/models/Member';
-import { cookies } from 'next/headers';
+import { getAdminFromSession } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 // Helper to check authentication
 async function isAuthenticated() {
-    const cookieStore = await cookies();
-    const sessionCookie = cookieStore.get('admin_session');
-    return !!sessionCookie;
+    return !!(await getAdminFromSession());
 }
 
 export async function GET(req) {

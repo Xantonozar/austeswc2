@@ -1,6 +1,7 @@
 import connectDB from '@/lib/mongodb';
 import Competition from '@/models/Competition';
 import mongoose from 'mongoose';
+import { getAdminFromSession } from '@/lib/auth';
 
 // Selected photos data - 32 photos across 17 participants
 const selectedData = [
@@ -140,8 +141,15 @@ const selectedData = [
     }
 ];
 
+
+async function unauthorized() {
+    return (await getAdminFromSession()) ? null : new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+}
+
 export async function POST(req) {
     try {
+        const denied = await unauthorized();
+        if (denied) return denied;
         await connectDB();
         
         const results = [];
