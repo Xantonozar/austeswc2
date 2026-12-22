@@ -8,19 +8,32 @@ const ApplicationSchema = new mongoose.Schema({
     department: { type: String, required: true },
     semester: { type: String, required: true },
     section: { type: String },
-    role: { 
-        type: String, 
+    role: {
+        type: String,
         required: true,
-        enum: ['Junior Executive', 'Sub Executive']
+        enum: ['Batch Ambassador', 'Junior Executive', 'Sub Executive']
     },
     experience: { type: String }, // Optional
     fbLink: { type: String, required: true },
     isOtherClubExecutive: { type: String, enum: ['Yes', 'No'], default: 'No' },
-    teamPreferences: { 
-        type: [String], 
-        validate: [v => v && v.length >= 3 && v.length <= 7, 'Must select at least 3 teams']
+    // Batch Ambassador fields
+    bloodGroup: {
+        type: String,
+        enum: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
     },
-    skillHelp: { type: String, required: true },
+    motivation: { type: String }, // Why they want to be a Batch Ambassador
+    convinceStrategy: { type: String }, // How they will reach their batchmates
+    isOtherClubAmbassador: { type: String, enum: ['Yes', 'No'], default: 'No' },
+    skills: { type: [String], default: [] }, // Optional skill checkboxes
+    agreedToTerms: { type: Boolean, default: false },
+    teamPreferences: {
+        type: [String],
+        default: [],
+        // Empty/absent is fine (Batch Ambassador); if given, must be 3-7.
+        // Junior/Sub Executive minimum is enforced in the API route.
+        validate: [v => !v || v.length === 0 || (v.length >= 3 && v.length <= 7), 'Must select at least 3 teams']
+    },
+    skillHelp: { type: String }, // Required for Junior/Sub Executive (enforced in API route)
     imageUrl: { type: String, required: true }, // Mandatory uploaded photo URL
     status: {
         type: String,

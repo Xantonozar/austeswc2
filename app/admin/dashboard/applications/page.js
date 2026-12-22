@@ -6,7 +6,7 @@ import {
     ChevronLeft, Loader2, CheckCircle, XCircle, Trash2,
     ImageIcon, ExternalLink, Users, Clock, ThumbsUp, ThumbsDown,
     X, Phone, Mail, Hash, BookOpen, Layers, Facebook,
-    Star, Search, Filter, Eye, Calendar, LayoutGrid, Download
+    Star, Search, Filter, Eye, Calendar, LayoutGrid, Download, Droplet
 } from "lucide-react";
 import Link from "next/link";
 import toast, { Toaster } from "react-hot-toast";
@@ -93,7 +93,8 @@ function ApplicationModal({ app, onClose, onAccept, onReject, onDelete }) {
                             { icon: Hash,     label: "Student ID", val: app.studentId },
                             { icon: BookOpen, label: "Dept / Sem", val: `${app.department} · ${app.semester}` },
                             { icon: Layers,   label: "Section",    val: app.section || "—" },
-                            { icon: Star,     label: "Other Club", val: app.isOtherClubExecutive || app.isOtherClubAmbassador || "No" },
+                            { icon: Star,     label: isBA ? "BA of Other Club" : "Other Club", val: isBA ? (app.isOtherClubAmbassador || "No") : (app.isOtherClubExecutive || app.isOtherClubAmbassador || "No") },
+                            ...(isBA ? [{ icon: Droplet, label: "Blood Group", val: app.bloodGroup || "—" }] : []),
                         ].map(({ icon: Icon, label, val }) => (
                             <div key={label} className="flex items-start gap-3 bg-slate-50 rounded-xl sm:rounded-2xl p-3 sm:p-3.5 border border-slate-100">
                                 <div className="w-8 h-8 rounded-lg sm:rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0">
@@ -117,8 +118,9 @@ function ApplicationModal({ app, onClose, onAccept, onReject, onDelete }) {
 
                     {/* Text blocks */}
                     {[
-                        { icon: Layers,   label: "Team Preferences", val: teamPrefs || "N/A" },
-                        { icon: Star,     label: "Skills & Help",     val: skills || "N/A" },
+                        { icon: Layers,   label: isBA ? "How They'll Reach Batchmates" : "Team Preferences", val: teamPrefs || "N/A" },
+                        { icon: Star,     label: isBA ? "Why Batch Ambassador" : "Skills & Help",     val: skills || "N/A" },
+                        ...(isBA && app.skills?.length ? [{ icon: Star, label: "Skills", val: app.skills.join(", ") }] : []),
                         { icon: BookOpen, label: "Experience",        val: app.experience || "No experience mentioned." },
                     ].map(({ icon: Icon, label, val }) => (
                         <div key={label} className="rounded-xl sm:rounded-2xl border border-slate-100 bg-slate-50 p-3.5 sm:p-4">
@@ -266,6 +268,8 @@ export default function ApplicationsAdmin() {
                 "Skills / Motivation": skills,
                 "Team Preferences / Strategy": teamPrefs,
                 "Experience": app.experience || "—",
+                "Blood Group": app.bloodGroup || "—",
+                "Skills": app.skills?.join(", ") || "—",
                 "Status": app.status,
                 "Image Link": app.imageUrl || "No Image"
             };
@@ -273,9 +277,9 @@ export default function ApplicationsAdmin() {
 
         const ws = XLSX.utils.json_to_sheet(exportData);
         
-        // Add clickable hyperlinks to the 'Image Link' column (Column M = index 12)
+        // Add clickable hyperlinks to the 'Image Link' column (Column O = index 14)
         for (let i = 0; i < filtered.length; i++) {
-            const cellAddress = `M${i + 2}`;
+            const cellAddress = `O${i + 2}`;
             const cell = ws[cellAddress];
             if (cell && cell.v !== "No Image") {
                 cell.l = { Target: cell.v, Tooltip: "Click to open image" };
@@ -295,6 +299,8 @@ export default function ApplicationsAdmin() {
             { wch: 45 }, // Skills / Motivation
             { wch: 40 }, // Team Preferences / Strategy
             { wch: 45 }, // Experience
+            { wch: 14 }, // Blood Group
+            { wch: 35 }, // Skills
             { wch: 12 }, // Status
             { wch: 55 }  // Image Link
         ];

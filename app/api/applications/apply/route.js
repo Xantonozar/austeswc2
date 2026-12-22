@@ -4,13 +4,16 @@ import Application from '@/models/Application';
 
 const MONGODB_URI = process.env.MONGODB_URI;
 
+const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const BA_SKILLS = ['Poster Design', 'Video Editing', 'Hosting/Anchoring', 'Social Media', 'Photography', 'Content Writing'];
+
+function badRequest(message) {
+    return NextResponse.json({ success: false, message }, { status: 400 });
+}
+
 export async function POST(request) {
     try {
         const body = await request.json();
-        
-        if (!mongoose.connections[0].readyState) {
-            await mongoose.connect(MONGODB_URI);
-        }
 
         const {
             name,
@@ -26,23 +29,62 @@ export async function POST(request) {
             isOtherClubExecutive,
             teamPreferences,
             skillHelp,
-            imageUrl
+            imageUrl,
+            // Batch Ambassador fields
+            bloodGroup,
+            motivation,
+            convinceStrategy,
+            isOtherClubAmbassador,
+            skills,
+            agreedToTerms
         } = body;
 
-        // Basic validation
-        if (!name || !email || !phone || !studentId || !department || !semester || !role || !fbLink || !teamPreferences || teamPreferences.length < 3 || !skillHelp || !imageUrl) {
-            return NextResponse.json(
-                { success: false, message: 'All fields are required, at least 3 teams must be selected, and a photo is mandatory.' },
-                { status: 400 }
-            );
+        const validRoles = ['Batch Ambassador', 'Junior Executive', 'Sub Executive'];
+        if (!validRoles.includes(role)) {
+            return badRequest('Invalid role selected.');
         }
 
-        const validRoles = ['Junior Executive', 'Sub Executive'];
-        if (!validRoles.includes(role)) {
-             return NextResponse.json(
-                { success: false, message: 'Invalid role selected.' },
-                { status: 400 }
-            );
+        const isBatchAmbassador = role === 'Batch Ambassador';
+
+        if (isBatchAmbassador) {
+            const sectionRequired = department !== 'BBA';
+            if (!name || !email || !phone || !studentId || !department || !semester
+                || (sectionRequired && !section) || !bloodGroup || !fbLink
+                || !motivation?.trim() || !convinceStrategy?.trim()
+                || !['Yes', 'No'].includes(isOtherClubAmbassador)
+                || agreedToTerms !== true || !imageUrl) {
+                return badRequest('All required fields must be filled, a photo is mandatory, and the declaration must be accepted.');
+            }
+            if (!BLOOD_GROUPS.includes(bloodGroup)) {
+                return badRequest('Please select a valid blood group.');
+            }
+        } else {
+            // Basic validation (Junior / Sub Executive — unchanged)
+            if (!name || !email || !phone || !studentId || !department || !semester || !role || !fbLink || !teamPreferences || teamPreferences.length < 3 || !skillHelp || !imageUrl) {
+                return badRequest('All fields are required, at least 3 teams must be selected, and a photo is mandatory.');
+            }
+        }
+
+        // Sanity checks shared by all roles
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
+            return badRequest('Please enter a valid email address.');
+        }
+        const phoneDigits = String(phone).replace(/\D/g, '');
+        if (phoneDigits.length < 11 || phoneDigits.length > 15) {
+            return badRequest('Please enter a valid phone number.');
+        }
+        let fbHostname = '';
+        try {
+            fbHostname = new URL(fbLink).hostname.toLowerCase();
+        } catch {
+            return badRequest('Please enter a valid Facebook ID link.');
+        }
+        if (!/(^|\.)facebook\.com$/.test(fbHostname) && !/(^|\.)fb\.(com|me)$/.test(fbHostname)) {
+            return badRequest('Please enter a valid Facebook ID link.');
+        }
+
+        if (!mongoose.connections[0].readyState) {
+            await mongoose.connect(MONGODB_URI);
         }
 
         const application = new Application({
@@ -57,9 +99,17 @@ export async function POST(request) {
             experience,
             fbLink,
             isOtherClubExecutive,
-            teamPreferences,
+            teamPreferences: isBatchAmbassador ? [] : teamPreferences,
             skillHelp,
-            imageUrl
+            imageUrl,
+            ...(isBatchAmbassador ? {
+                bloodGroup,
+                motivation: motivation.trim(),
+                convinceStrategy: convinceStrategy.trim(),
+                isOtherClubAmbassador,
+                skills: Array.isArray(skills) ? skills.filter(s => BA_SKILLS.includes(s)) : [],
+                agreedToTerms: true
+            } : {})
         });
 
         await application.save();
