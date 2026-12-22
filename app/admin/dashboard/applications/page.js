@@ -47,7 +47,8 @@ function StatusBadge({ status }) {
 }
 
 /* ─── Detail Modal ────────────────────────────── */
-function ApplicationModal({ app, onClose, onAccept, onReject, onDelete }) {
+function ApplicationModal({ app, onClose, onAccept, onReject, onDelete, pendingAction }) {
+    const isPending = pendingAction?.id === app?._id;
     if (!app) return null;
 
     const isBA = app.role === "Batch Ambassador";
@@ -142,20 +143,20 @@ function ApplicationModal({ app, onClose, onAccept, onReject, onDelete }) {
                     {/* Actions */}
                     <div className="flex gap-2.5 sm:gap-3 pt-2 pb-2 sm:pb-0">
                         {app.status !== "Accepted" && (
-                            <button onClick={() => { onAccept(app._id); onClose(); }}
-                                className="flex-1 flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 sm:py-3.5 rounded-xl transition-colors text-sm shadow-lg shadow-emerald-100">
-                                <CheckCircle className="w-4 h-4" /> Accept
+                            <button disabled={isPending} onClick={async () => { if (await onAccept(app._id)) onClose(); }}
+                                className="flex-1 flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 sm:py-3.5 rounded-xl transition-colors text-sm shadow-lg shadow-emerald-100 disabled:opacity-50 disabled:cursor-not-allowed">
+                                {pendingAction?.action === 'Accepted' ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />} Accept
                             </button>
                         )}
                         {app.status !== "Rejected" && (
-                            <button onClick={() => { onReject(app._id); onClose(); }}
-                                className="flex-1 flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-600 text-white font-bold py-3 sm:py-3.5 rounded-xl transition-colors text-sm shadow-lg shadow-amber-100">
-                                <XCircle className="w-4 h-4" /> Reject
+                            <button disabled={isPending} onClick={async () => { if (await onReject(app._id)) onClose(); }}
+                                className="flex-1 flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-600 text-white font-bold py-3 sm:py-3.5 rounded-xl transition-colors text-sm shadow-lg shadow-amber-100 disabled:opacity-50 disabled:cursor-not-allowed">
+                                {pendingAction?.action === 'Rejected' ? <Loader2 className="w-4 h-4 animate-spin" /> : <XCircle className="w-4 h-4" />} Reject
                             </button>
                         )}
-                        <button onClick={() => { onDelete(app._id); onClose(); }}
-                            className="flex items-center justify-center gap-2 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold py-3 sm:py-3.5 px-4 rounded-xl transition-colors text-sm border border-rose-100">
-                            <Trash2 className="w-4 h-4" />
+                        <button disabled={isPending} onClick={async () => { if (await onDelete(app._id)) onClose(); }}
+                            className="flex items-center justify-center gap-2 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold py-3 sm:py-3.5 px-4 rounded-xl transition-colors text-sm border border-rose-100 disabled:opacity-50 disabled:cursor-not-allowed">
+                            {pendingAction?.action === 'delete' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
                         </button>
                     </div>
                 </div>
@@ -173,17 +174,42 @@ export default function ApplicationsAdmin() {
     const [search, setSearch]             = useState("");
     const [selected, setSelected]         = useState(null);
     const [semesterFilter, setSemesterFilter] = useState(currentSemester);
+    const [loadError, setLoadError] = useState("");
+    const [pendingAction, setPendingAction] = useState(null);
     const router = useRouter();
 
+    const parseJsonSafe = async (res) => {
+        try {
+            const text = await res.text();
+            return text ? JSON.parse(text) : null;
+        } catch {
+            return null;
+        }
+    };
+
     const fetchApplications = async () => {
+        setLoading(true);
         try {
             const res = await fetch('/api/admin/applications');
-            if (res.status === 401) { router.push('/admin/login'); return; }
-            const data = await res.json();
-            setApplications(data.applications || []);
-            setLoading(false);
-        } catch {
-            toast.error("Failed to load applications");
+            if (res.status === 401) { router.push('/admin/login'); return false; }
+            const data = await parseJsonSafe(res);
+            if (!res.ok) {
+                throw new Error(data?.message || data?.error || `Failed to load applications (server error ${res.status}).`);
+            }
+            if (!data || !Array.isArray(data.applications)) {
+                throw new Error("The server sent an unexpected response while loading applications.");
+            }
+            setApplications(data.applications);
+            setLoadError("");
+            return true;
+        } catch (error) {
+            const message = error instanceof TypeError
+                ? "Could not reach the server. Check your connection and try again."
+                : (error?.message || "Failed to load applications.");
+            setLoadError(message);
+            toast.error(message);
+            return false;
+        } finally {
             setLoading(false);
         }
     };
@@ -191,23 +217,51 @@ export default function ApplicationsAdmin() {
     useEffect(() => { fetchApplications(); }, []);
 
     const updateStatus = async (id, status) => {
+        if (pendingAction) return false;
+        setPendingAction({ id, action: status });
         try {
             const res = await fetch(`/api/admin/applications/${id}`, {
                 method: 'PATCH', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ status })
             });
-            if (res.ok) { toast.success(`Marked as ${status}`); fetchApplications(); }
-            else toast.error("Failed to update status");
-        } catch { toast.error("Error updating status"); }
+            if (res.status === 401) { router.push('/admin/login'); return false; }
+            const data = await parseJsonSafe(res);
+            if (!res.ok) {
+                toast.error(data?.message || data?.error || `Failed to update status (server error ${res.status}).`);
+                return false;
+            }
+            toast.success(`Marked as ${status}`);
+            await fetchApplications();
+            return true;
+        } catch {
+            toast.error("Could not reach the server. Check your connection and try again.");
+            return false;
+        } finally {
+            setPendingAction(null);
+        }
     };
 
     const deleteApplication = async (id) => {
-        if (!confirm("Delete this application?")) return;
+        if (pendingAction) return false;
+        if (!confirm("Delete this application?")) return false;
+        setPendingAction({ id, action: 'delete' });
         try {
             const res = await fetch(`/api/admin/applications/${id}`, { method: 'DELETE' });
-            if (res.ok) { toast.success("Application deleted"); fetchApplications(); }
-            else toast.error("Failed to delete");
-        } catch { toast.error("Error deleting"); }
+            if (res.status === 401) { router.push('/admin/login'); return false; }
+            const data = await parseJsonSafe(res);
+            if (!res.ok) {
+                toast.error(data?.message || data?.error || `Failed to delete application (server error ${res.status}).`);
+                return false;
+            }
+            toast.success("Application deleted");
+            await fetchApplications();
+            return true;
+        } catch {
+            toast.error("Could not reach the server. Check your connection and try again.");
+            return false;
+        } finally {
+            setPendingAction(null);
+        }
     };
 
     // Derive available semesters from application data
@@ -318,7 +372,26 @@ export default function ApplicationsAdmin() {
         XLSX.writeFile(wb, `Applications_${semesterFilter}_${Date.now()}.xlsx`);
     };
 
-    if (loading) return (
+    if (loadError && applications.length === 0 && !loading) return (
+        <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center gap-4 px-6 text-center">
+            <Toaster position="top-right" />
+            <div className="w-16 h-16 rounded-2xl bg-rose-100 flex items-center justify-center">
+                <XCircle className="w-8 h-8 text-rose-600" />
+            </div>
+            <div>
+                <p className="text-slate-900 font-black text-lg">Could not load applications</p>
+                <p className="text-slate-500 text-sm mt-1 max-w-md">{loadError}</p>
+            </div>
+            <button
+                onClick={fetchApplications}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 py-3 rounded-xl transition-colors"
+            >
+                Retry
+            </button>
+        </div>
+    );
+
+    if (loading && applications.length === 0) return (
         <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center gap-4">
             <div className="w-16 h-16 rounded-2xl bg-indigo-600 flex items-center justify-center shadow-xl shadow-indigo-200 animate-pulse">
                 <Users className="w-8 h-8 text-white" />
@@ -341,6 +414,7 @@ export default function ApplicationsAdmin() {
                         onAccept={id => updateStatus(id, "Accepted")}
                         onReject={id => updateStatus(id, "Rejected")}
                         onDelete={deleteApplication}
+                        pendingAction={pendingAction}
                     />
                 )}
             </AnimatePresence>
@@ -373,6 +447,14 @@ export default function ApplicationsAdmin() {
             </nav>
 
             <main className="w-full px-2 md:px-4 xl:px-8 py-10 space-y-7 overflow-x-auto">
+                {loadError && applications.length > 0 && (
+                    <div role="alert" className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4">
+                        <p className="text-sm font-semibold text-rose-700 flex-1">Could not refresh applications: {loadError} Showing the last loaded data.</p>
+                        <button onClick={fetchApplications} disabled={loading} className="bg-rose-600 hover:bg-rose-700 text-white font-bold px-5 py-2.5 rounded-xl transition-colors disabled:opacity-50">
+                            {loading ? "Retrying..." : "Retry"}
+                        </button>
+                    </div>
+                )}
 
                 {/* ── Stat cards ── */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -593,19 +675,19 @@ export default function ApplicationsAdmin() {
                                                                 <Eye className="w-5 h-5" />
                                                             </button>
                                                             {app.status !== "Accepted" && (
-                                                                <button onClick={() => updateStatus(app._id, "Accepted")}
-                                                                    className="p-2 text-emerald-600 hover:bg-emerald-50 rounded-xl transition-colors" title="Accept">
+                                                                <button disabled={pendingAction?.id === app._id} onClick={() => updateStatus(app._id, "Accepted")}
+                                                                    className="p-2 text-emerald-600 hover:bg-emerald-50 rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed" title="Accept">
                                                                     <CheckCircle className="w-5 h-5" />
                                                                 </button>
                                                             )}
                                                             {app.status !== "Rejected" && (
-                                                                <button onClick={() => updateStatus(app._id, "Rejected")}
-                                                                    className="p-2 text-amber-500 hover:bg-amber-50 rounded-xl transition-colors" title="Reject">
+                                                                <button disabled={pendingAction?.id === app._id} onClick={() => updateStatus(app._id, "Rejected")}
+                                                                    className="p-2 text-amber-500 hover:bg-amber-50 rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed" title="Reject">
                                                                     <XCircle className="w-5 h-5" />
                                                                 </button>
                                                             )}
-                                                            <button onClick={() => deleteApplication(app._id)}
-                                                                className="p-2 text-rose-500 hover:bg-rose-50 rounded-xl transition-colors" title="Delete">
+                                                            <button disabled={pendingAction?.id === app._id} onClick={() => deleteApplication(app._id)}
+                                                                className="p-2 text-rose-500 hover:bg-rose-50 rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed" title="Delete">
                                                                 <Trash2 className="w-5 h-5" />
                                                             </button>
                                                         </div>

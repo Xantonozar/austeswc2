@@ -20,6 +20,9 @@ export default function BatchAmbassadorApplyPage() {
     const [imageUploadFailed, setImageUploadFailed] = useState(false);
     const fileInputRef = useRef(null);
     const uploadTokenRef = useRef(0);
+    const submittingRef = useRef(false);
+    const [fieldErrors, setFieldErrors] = useState({});
+    const [submitError, setSubmitError] = useState("");
     const [formData, setFormData] = useState({
         name: "",
         email: "",
@@ -43,8 +46,19 @@ export default function BatchAmbassadorApplyPage() {
     const yearOptions = ["1-1", "1-2", "2-1", "2-2", "3-1", "3-2", "4-1", "4-2", "5-1", "5-2"];
     const labGroups = ["A-1", "A-2", "B-1", "B-2", "C-1", "C-2", "D-1", "D-2"];
 
+    const clearFieldError = (field) => {
+        setFieldErrors(prev => {
+            if (!prev[field]) return prev;
+            const next = { ...prev };
+            delete next[field];
+            return next;
+        });
+    };
+
     const handleChange = (e) => {
         const { name, value } = e.target;
+        clearFieldError(name);
+        if (name === 'department') clearFieldError('section');
         setFormData(prev => {
             const next = { ...prev, [name]: value };
 
@@ -56,6 +70,7 @@ export default function BatchAmbassadorApplyPage() {
     };
 
     const toggleSkill = (skill) => {
+        if (skill === "Other") clearFieldError('otherSkills');
         setFormData(prev => {
             const selected = prev.skills.includes(skill);
             return {
@@ -79,12 +94,15 @@ export default function BatchAmbassadorApplyPage() {
             const url = await uploadToCloudinary(file);
             if (uploadTokenRef.current !== token) return; // a newer selection replaced this one
             setImageUrl(url);
+            clearFieldError('imageUrl');
             toast.success('Photo uploaded!', { id: 'img-upload' });
         } catch (err) {
             if (uploadTokenRef.current !== token) return;
             setImageUrl(null);
             setImageUploadFailed(true);
-            toast.error('Failed to upload photo. Please try again.', { id: 'img-upload' });
+            const message = err?.message || 'Failed to upload photo. Please try again.';
+            setFieldErrors(prev => ({ ...prev, imageUrl: message }));
+            toast.error(message, { id: 'img-upload' });
         } finally {
             if (uploadTokenRef.current === token) setImageUploading(false);
         }
@@ -96,13 +114,18 @@ export default function BatchAmbassadorApplyPage() {
         e.target.value = '';
         if (!file) return;
         if (!file.type.startsWith('image/')) {
-            toast.error('Please select a valid image file.');
+            const message = 'Please select a valid image file (PNG, JPG or WEBP).';
+            setFieldErrors(prev => ({ ...prev, imageUrl: message }));
+            toast.error(message);
             return;
         }
         if (file.size > 5 * 1024 * 1024) {
-            toast.error('Image must be smaller than 5MB.');
+            const message = 'Image must be smaller than 5MB.';
+            setFieldErrors(prev => ({ ...prev, imageUrl: message }));
+            toast.error(message);
             return;
         }
+        clearFieldError('imageUrl');
         setImageFile(file);
         setImagePreview(URL.createObjectURL(file));
         // Upload immediately on select — submit only sends the stored URL
@@ -116,17 +139,28 @@ export default function BatchAmbassadorApplyPage() {
         setImageUrl(null);
         setImageUploading(false);
         setImageUploadFailed(false);
+        clearFieldError('imageUrl');
         toast.dismiss('img-upload');
         if (fileInputRef.current) fileInputRef.current.value = '';
     };
 
     const uploadToCloudinary = async (file) => {
-        const signRes = await fetch('/api/cloudinary/sign', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ folder: 'eswc_applications' })
-        });
-        const { timestamp, signature, folder, apiKey, cloudName } = await signRes.json();
+        let signRes;
+        try {
+            signRes = await fetch('/api/cloudinary/sign', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ folder: 'eswc_applications' })
+            });
+        } catch {
+            throw new Error('Could not start photo upload. Check your connection and try again.');
+        }
+        let signData = null;
+        try { signData = await signRes.json(); } catch { signData = null; }
+        if (!signRes.ok || !signData?.signature || !signData?.cloudName || !signData?.apiKey) {
+            throw new Error('Could not start photo upload. Please try again.');
+        }
+        const { timestamp, signature, folder, apiKey, cloudName } = signData;
 
         const uploadForm = new FormData();
         uploadForm.append('file', file);
@@ -135,61 +169,147 @@ export default function BatchAmbassadorApplyPage() {
         uploadForm.append('signature', signature);
         uploadForm.append('folder', folder);
 
-        const uploadRes = await fetch(
-            `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
-            { method: 'POST', body: uploadForm }
-        );
-        const uploadData = await uploadRes.json();
-        if (!uploadData.secure_url) throw new Error('Image upload failed');
+        let uploadRes;
+        try {
+            uploadRes = await fetch(
+                `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
+                { method: 'POST', body: uploadForm }
+            );
+        } catch {
+            throw new Error('Photo upload failed. Check your connection and try again.');
+        }
+        let uploadData = null;
+        try { uploadData = await uploadRes.json(); } catch { uploadData = null; }
+        if (!uploadRes.ok || !uploadData?.secure_url) {
+            throw new Error('Photo upload failed. Please try again with a different photo.');
+        }
         return uploadData.secure_url;
+    };
+
+    const validateForm = () => {
+        const errors = {};
+        if (!formData.name.trim()) errors.name = 'Please enter your full name.';
+        if (!formData.email.trim()) errors.email = 'Please enter your Gmail address.';
+        else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) errors.email = 'Please enter a valid email address.';
+        const phoneDigits = formData.phone.replace(/\D/g, '');
+        if (!formData.phone.trim()) errors.phone = 'Please enter your phone number.';
+        else if (phoneDigits.length < 11 || phoneDigits.length > 15) errors.phone = 'Please enter a valid phone number.';
+        if (!formData.studentId.trim()) errors.studentId = 'Please enter your student ID.';
+        if (!formData.department) errors.department = 'Please select your department.';
+        if (!formData.semester) errors.semester = 'Please select your year-semester.';
+        if (formData.department !== 'BBA' && !formData.section) errors.section = 'Please select your lab group / section.';
+        if (!formData.bloodGroup) errors.bloodGroup = 'Please select your blood group.';
+        if (!formData.fbLink.trim()) {
+            errors.fbLink = 'Please enter your Facebook ID link.';
+        } else {
+            let hostname = '';
+            try { hostname = new URL(formData.fbLink.trim()).hostname.toLowerCase(); } catch { hostname = ''; }
+            if (!/(^|\.)facebook\.com$/.test(hostname) && !/(^|\.)fb\.(com|me)$/.test(hostname)) {
+                errors.fbLink = 'Please enter a valid Facebook ID link.';
+            }
+        }
+        if (!formData.motivation.trim()) errors.motivation = 'Please tell us why you want to be a Batch Ambassador.';
+        if (!formData.convinceStrategy.trim()) errors.convinceStrategy = 'Please tell us how you will reach your batchmates.';
+        if (!['Yes', 'No'].includes(formData.isOtherClubAmbassador)) errors.isOtherClubAmbassador = 'Please select Yes or No.';
+        if (formData.skills.includes("Other") && !formData.otherSkills.trim()) errors.otherSkills = 'Please write your other skill(s).';
+        if (imageUploading) errors.imageUrl = 'Please wait, your photo is still uploading.';
+        else if (!imageUrl) errors.imageUrl = 'Please upload a photo first.';
+        if (!formData.agreedToTerms) errors.agreedToTerms = 'Please accept the declaration to submit.';
+        return errors;
+    };
+
+    const showFieldErrors = (errors) => {
+        setFieldErrors(errors);
+        const order = ['name','email','phone','studentId','department','semester','section','bloodGroup','fbLink','isOtherClubAmbassador','motivation','convinceStrategy','otherSkills','imageUrl','agreedToTerms'];
+        const first = order.find(field => errors[field]) || Object.keys(errors)[0];
+        if (first) {
+            requestAnimationFrame(() => {
+                const el = document.getElementById(`field-${first}`);
+                if (el) {
+                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    if (typeof el.focus === 'function') el.focus({ preventScroll: true });
+                }
+            });
+        }
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (submittingRef.current) return;
+        setSubmitError("");
 
-        if (formData.skills.includes("Other") && !formData.otherSkills.trim()) {
-            toast.error("Please write your other skill(s).");
+        const errors = validateForm();
+        if (Object.keys(errors).length > 0) {
+            showFieldErrors(errors);
+            toast.error("Please fix the highlighted fields and try again.");
             return;
         }
-        if (!formData.agreedToTerms) {
-            toast.error("Please accept the declaration to submit.");
-            return;
-        }
-        if (imageUploading) {
-            toast.error("Please wait, your photo is still uploading.", { id: "img-upload" });
-            return;
-        }
-        if (!imageUrl) {
-            toast.error("Please upload a photo first.", { id: "img-upload" });
-            return;
-        }
+        setFieldErrors({});
 
+        submittingRef.current = true;
         setLoading(true);
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 30000);
         try {
             const res = await fetch("/api/applications/apply", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ ...formData, imageUrl }),
+                signal: controller.signal,
             });
 
-            const data = await res.json();
+            let data = null;
+            try {
+                const text = await res.text();
+                data = text ? JSON.parse(text) : null;
+            } catch {
+                data = null;
+            }
 
-            if (res.ok) {
+            if (res.ok && data?.success !== false) {
                 setSuccess(true);
-                toast.success(data.message || "Application submitted successfully!");
+                toast.success(data?.message || "Application submitted successfully!");
                 confetti({
                     particleCount: 150,
                     spread: 70,
                     origin: { y: 0.6 },
                     colors: ['#059669', '#10B981', '#34D399', '#A7F3D0'] // Emerald shades
                 });
+                return;
+            }
+
+            const serverErrors = data?.errors && typeof data.errors === 'object' ? data.errors : null;
+            if (res.status === 409) {
+                const message = data?.message || "You have already applied with this student ID.";
+                setSubmitError(message);
+                showFieldErrors(serverErrors || { studentId: message });
+                toast.error(message);
+            } else if (serverErrors && Object.keys(serverErrors).length > 0) {
+                showFieldErrors(serverErrors);
+                toast.error(data?.message || "Please fix the highlighted fields and try again.");
+            } else if (res.status >= 500) {
+                const message = data?.message || "The server could not process your application right now. Your form is saved here — please try again in a few minutes.";
+                setSubmitError(message);
+                toast.error(message);
+            } else if (!data) {
+                const message = "The server sent an unexpected response. Your form is saved here — please try again.";
+                setSubmitError(message);
+                toast.error(message);
             } else {
-                toast.error(data.message || "Failed to submit application.");
+                const message = data.message || "Failed to submit application. Please check the form and try again.";
+                setSubmitError(message);
+                toast.error(message);
             }
         } catch (error) {
             console.error("Error submitting application:", error);
-            toast.error("An unexpected error occurred.");
+            const message = error?.name === 'AbortError'
+                ? "The request timed out. Check your connection and try again — your form is saved here."
+                : "Could not reach the server. Check your connection and try again — your form is saved here.";
+            setSubmitError(message);
+            toast.error(message);
         } finally {
+            clearTimeout(timeoutId);
+            submittingRef.current = false;
             setLoading(false);
         }
     };
@@ -221,6 +341,10 @@ export default function BatchAmbassadorApplyPage() {
 
     const inputClass = "w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition-all";
     const labelClass = "block text-sm font-bold text-slate-700 mb-2";
+    const fieldClass = (field, extra = "") => `${inputClass} ${extra} ${fieldErrors[field] ? 'border-red-500 focus:ring-red-500 focus:border-red-500' : ''}`.trim();
+    const renderFieldError = (field) => fieldErrors[field] ? (
+        <p className="mt-1.5 text-sm font-semibold text-red-600">{fieldErrors[field]}</p>
+    ) : null;
     const itemVariants = { hidden: { opacity: 0, y: 15 }, visible: { opacity: 1, y: 0 } };
 
     return (
@@ -248,26 +372,28 @@ export default function BatchAmbassadorApplyPage() {
                     className="bg-white rounded-[2rem] shadow-xl overflow-hidden"
                 >
                     <div className="p-6 md:p-8">
-                        <form onSubmit={handleSubmit} className="space-y-4">
+                        <form onSubmit={handleSubmit} noValidate className="space-y-4">
 
                             <motion.div variants={itemVariants} className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
                                     <label className={labelClass}>Full Name *</label>
                                     <input
-                                        type="text" name="name" required
+                                        type="text" id="field-name" name="name" required
                                         value={formData.name} onChange={handleChange}
-                                        className={inputClass}
+                                        className={fieldClass('name')}
                                         placeholder="Your full name"
                                     />
+                                    {renderFieldError('name')}
                                 </div>
                                 <div>
                                     <label className={labelClass}>Gmail *</label>
                                     <input
-                                        type="email" name="email" required
+                                        type="email" id="field-email" name="email" required
                                         value={formData.email} onChange={handleChange}
-                                        className={inputClass}
+                                        className={fieldClass('email')}
                                         placeholder="you@gmail.com"
                                     />
+                                    {renderFieldError('email')}
                                 </div>
                             </motion.div>
 
@@ -275,20 +401,22 @@ export default function BatchAmbassadorApplyPage() {
                                 <div>
                                     <label className={labelClass}>Phone Number *</label>
                                     <input
-                                        type="tel" name="phone" required
+                                        type="tel" id="field-phone" name="phone" required
                                         value={formData.phone} onChange={handleChange}
-                                        className={inputClass}
+                                        className={fieldClass('phone')}
                                         placeholder="01XXXXXXXXX"
                                     />
+                                    {renderFieldError('phone')}
                                 </div>
                                 <div>
                                     <label className={labelClass}>Student ID *</label>
                                     <input
-                                        type="text" name="studentId" required
+                                        type="text" id="field-studentId" name="studentId" required
                                         value={formData.studentId} onChange={handleChange}
-                                        className={inputClass}
+                                        className={fieldClass('studentId')}
                                         placeholder="e.g. 21010XXXX"
                                     />
+                                    {renderFieldError('studentId')}
                                 </div>
                             </motion.div>
 
@@ -296,9 +424,9 @@ export default function BatchAmbassadorApplyPage() {
                                 <div>
                                     <label className={labelClass}>Department *</label>
                                     <select
-                                        name="department" required
+                                        id="field-department" name="department" required
                                         value={formData.department} onChange={handleChange}
-                                        className={inputClass}
+                                        className={fieldClass('department')}
                                     >
                                         <option value="CSE">CSE</option>
                                         <option value="EEE">EEE</option>
@@ -309,19 +437,21 @@ export default function BatchAmbassadorApplyPage() {
                                         <option value="Architecture">Architecture</option>
                                         <option value="BBA">BBA</option>
                                     </select>
+                                    {renderFieldError('department')}
                                 </div>
                                 <div>
                                     <label className={labelClass}>Year-Semester *</label>
                                     <select
-                                        name="semester" required
+                                        id="field-semester" name="semester" required
                                         value={formData.semester} onChange={handleChange}
-                                        className={inputClass}
+                                        className={fieldClass('semester')}
                                     >
                                         <option value="">Select Year-Semester</option>
                                         {yearOptions.map(opt => (
                                             <option key={opt} value={opt}>{opt}</option>
                                         ))}
                                     </select>
+                                    {renderFieldError('semester')}
                                 </div>
                             </motion.div>
 
@@ -330,9 +460,9 @@ export default function BatchAmbassadorApplyPage() {
                                     <div>
                                         <label className={labelClass}>Lab Group / Section *</label>
                                         <select
-                                            name="section" required
+                                            id="field-section" name="section" required
                                             value={formData.section} onChange={handleChange}
-                                            className={inputClass}
+                                            className={fieldClass('section')}
                                         >
                                             <option value="">Select Lab Group</option>
                                             {labGroups.map(grp => {
@@ -341,20 +471,22 @@ export default function BatchAmbassadorApplyPage() {
                                                 return <option key={grp} value={grp}>{grp}</option>;
                                             })}
                                         </select>
+                                        {renderFieldError('section')}
                                     </div>
                                 )}
                                 <div>
                                     <label className={labelClass}>Blood Group *</label>
                                     <select
-                                        name="bloodGroup" required
+                                        id="field-bloodGroup" name="bloodGroup" required
                                         value={formData.bloodGroup} onChange={handleChange}
-                                        className={inputClass}
+                                        className={fieldClass('bloodGroup')}
                                     >
                                         <option value="">Select Blood Group</option>
                                         {BLOOD_GROUPS.map(bg => (
                                             <option key={bg} value={bg}>{bg}</option>
                                         ))}
                                     </select>
+                                        {renderFieldError('bloodGroup')}
                                 </div>
                             </motion.div>
 
@@ -362,22 +494,24 @@ export default function BatchAmbassadorApplyPage() {
                                 <div>
                                     <label className={labelClass}>Facebook ID Link *</label>
                                     <input
-                                        type="url" name="fbLink" required
+                                        type="url" id="field-fbLink" name="fbLink" required
                                         value={formData.fbLink} onChange={handleChange}
-                                        className={inputClass}
+                                        className={fieldClass('fbLink')}
                                         placeholder="https://facebook.com/your.profile"
                                     />
+                                    {renderFieldError('fbLink')}
                                 </div>
                                 <div>
                                     <label className={labelClass}>Are you a Batch Ambassador of any other club? *</label>
                                     <select
-                                        name="isOtherClubAmbassador" required
+                                        id="field-isOtherClubAmbassador" name="isOtherClubAmbassador" required
                                         value={formData.isOtherClubAmbassador} onChange={handleChange}
-                                        className={inputClass}
+                                        className={fieldClass('isOtherClubAmbassador')}
                                     >
                                         <option value="No">No</option>
                                         <option value="Yes">Yes</option>
                                     </select>
+                                    {renderFieldError('isOtherClubAmbassador')}
                                 </div>
                             </motion.div>
 
@@ -394,21 +528,23 @@ export default function BatchAmbassadorApplyPage() {
                             <motion.div variants={itemVariants}>
                                 <label className={labelClass}>Why do you want to be a Batch Ambassador of AUSTESWC? *</label>
                                 <textarea
-                                    name="motivation" required rows="4"
+                                    id="field-motivation" name="motivation" required rows="4"
                                     value={formData.motivation} onChange={handleChange}
-                                    className={`${inputClass} resize-none`}
+                                    className={fieldClass('motivation', 'resize-none')}
                                     placeholder="Tell us why you want to represent your batch for AUSTESWC..."
                                 ></textarea>
+                                {renderFieldError('motivation')}
                             </motion.div>
 
                             <motion.div variants={itemVariants}>
                                 <label className={labelClass}>How will you convince/reach your batchmates to join ESWC events? *</label>
                                 <textarea
-                                    name="convinceStrategy" required rows="4"
+                                    id="field-convinceStrategy" name="convinceStrategy" required rows="4"
                                     value={formData.convinceStrategy} onChange={handleChange}
-                                    className={`${inputClass} resize-none`}
+                                    className={fieldClass('convinceStrategy', 'resize-none')}
                                     placeholder="How will you spread the word and bring your batchmates to ESWC events?"
                                 ></textarea>
+                                {renderFieldError('convinceStrategy')}
                             </motion.div>
 
                             <motion.div variants={itemVariants}>
@@ -430,17 +566,20 @@ export default function BatchAmbassadorApplyPage() {
                                     ))}
                                 </div>
                                 {formData.skills.includes("Other") && (
-                                    <textarea
-                                        name="otherSkills" required rows="3" maxLength="500"
-                                        value={formData.otherSkills} onChange={handleChange}
-                                        className={`${inputClass} resize-none mt-3`}
-                                        placeholder="Write your other skill(s)..."
-                                    ></textarea>
+                                    <>
+                                        <textarea
+                                            id="field-otherSkills" name="otherSkills" required rows="3" maxLength="500"
+                                            value={formData.otherSkills} onChange={handleChange}
+                                            className={fieldClass('otherSkills', 'resize-none mt-3')}
+                                            placeholder="Write your other skill(s)..."
+                                        ></textarea>
+                                        {renderFieldError('otherSkills')}
+                                    </>
                                 )}
                             </motion.div>
 
                             {/* Photo Upload */}
-                            <motion.div variants={itemVariants}>
+                            <motion.div variants={itemVariants} id="field-imageUrl">
                                 <label className={labelClass}>Your Photo *</label>
                                 <p className="text-xs text-slate-500 mb-2">Please upload a clear, formal photo with your face visible — it may be used in the Batch Ambassador reveal post.</p>
                                 <input
@@ -492,6 +631,7 @@ export default function BatchAmbassadorApplyPage() {
                                         <CheckCircle className="w-4 h-4" /> Photo uploaded
                                     </p>
                                 )}
+                                {renderFieldError('imageUrl')}
                                 {imagePreview && !imageUploading && imageUploadFailed && (
                                     <div className="mt-2 flex items-center gap-3">
                                         <p className="text-sm font-bold text-red-600">Photo upload failed.</p>
@@ -514,23 +654,30 @@ export default function BatchAmbassadorApplyPage() {
                             </motion.div>
 
                             <motion.div variants={itemVariants}>
-                                <label className="flex items-start gap-3 px-4 py-3 rounded-xl border border-slate-200 cursor-pointer hover:border-emerald-300 transition-all">
+                                <label id="field-agreedToTerms" className={`flex items-start gap-3 px-4 py-3 rounded-xl border cursor-pointer transition-all ${fieldErrors.agreedToTerms ? 'border-red-500' : 'border-slate-200 hover:border-emerald-300'}`}>
                                     <input
                                         type="checkbox"
                                         checked={formData.agreedToTerms}
-                                        onChange={(e) => setFormData(prev => ({ ...prev, agreedToTerms: e.target.checked }))}
+                                        onChange={(e) => { clearFieldError('agreedToTerms'); setFormData(prev => ({ ...prev, agreedToTerms: e.target.checked })); }}
                                         className="accent-emerald-600 mt-0.5"
                                     />
                                     <span className="text-sm font-semibold text-slate-700">
                                         I agree to share ESWC posts and attend meetings regularly. *
                                     </span>
                                 </label>
+                                {renderFieldError('agreedToTerms')}
                             </motion.div>
+
+                            {submitError && (
+                                <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+                                    {submitError}
+                                </div>
+                            )}
 
                             <motion.button
                                 variants={itemVariants}
                                 type="submit"
-                                disabled={loading || imageUploading || !imageUrl}
+                                disabled={loading || imageUploading}
                                 className="w-full bg-slate-900 text-white font-bold py-4 rounded-xl hover:bg-slate-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 {loading ? <Loader2 className="w-6 h-6 animate-spin" /> : imageUploading ? <><Loader2 className="w-6 h-6 animate-spin" /> Uploading photo...</> : "Submit Application"}
