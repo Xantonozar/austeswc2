@@ -28,6 +28,14 @@ const ROLE_META = {
     "Sub Executive":    { bg: "bg-violet-50",  text: "text-violet-700",  border: "border-violet-100" },
 };
 
+// "Poster Design, Other: Drone videography" — appends the free-text Other skill
+function formatBaSkills(app) {
+    const otherText = app.otherSkills?.trim();
+    const parts = (app.skills || []).map(s => (s === "Other" && otherText ? `Other: ${otherText}` : s));
+    if (otherText && !(app.skills || []).includes("Other")) parts.push(`Other: ${otherText}`);
+    return parts.join(", ");
+}
+
 function StatusBadge({ status }) {
     const m = STATUS_META[status] || STATUS_META.Pending;
     return (
@@ -120,7 +128,7 @@ function ApplicationModal({ app, onClose, onAccept, onReject, onDelete }) {
                     {[
                         { icon: Layers,   label: isBA ? "How They'll Reach Batchmates" : "Team Preferences", val: teamPrefs || "N/A" },
                         { icon: Star,     label: isBA ? "Why Batch Ambassador" : "Skills & Help",     val: skills || "N/A" },
-                        ...(isBA && app.skills?.length ? [{ icon: Star, label: "Skills", val: app.skills.join(", ") }] : []),
+                        ...(isBA && (app.skills?.length || app.otherSkills?.trim()) ? [{ icon: Star, label: "Skills", val: formatBaSkills(app) }] : []),
                         { icon: BookOpen, label: "Experience",        val: app.experience || "No experience mentioned." },
                     ].map(({ icon: Icon, label, val }) => (
                         <div key={label} className="rounded-xl sm:rounded-2xl border border-slate-100 bg-slate-50 p-3.5 sm:p-4">
@@ -269,7 +277,7 @@ export default function ApplicationsAdmin() {
                 "Team Preferences / Strategy": teamPrefs,
                 "Experience": app.experience || "—",
                 "Blood Group": app.bloodGroup || "—",
-                "Skills": app.skills?.join(", ") || "—",
+                "Skills": formatBaSkills(app) || "—",
                 "Status": app.status,
                 "Image Link": app.imageUrl || "No Image"
             };

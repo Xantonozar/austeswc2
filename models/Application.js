@@ -25,6 +25,7 @@ const ApplicationSchema = new mongoose.Schema({
     convinceStrategy: { type: String }, // How they will reach their batchmates
     isOtherClubAmbassador: { type: String, enum: ['Yes', 'No'], default: 'No' },
     skills: { type: [String], default: [] }, // Optional skill checkboxes
+    otherSkills: { type: String, default: '' }, // Free-text when 'Other' skill is selected
     agreedToTerms: { type: Boolean, default: false },
     teamPreferences: {
         type: [String],

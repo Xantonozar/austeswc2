@@ -5,7 +5,7 @@ import Application from '@/models/Application';
 const MONGODB_URI = process.env.MONGODB_URI;
 
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-const BA_SKILLS = ['Poster Design', 'Video Editing', 'Hosting/Anchoring', 'Social Media', 'Photography', 'Content Writing'];
+const BA_SKILLS = ['Poster Design', 'Video Editing', 'Hosting/Anchoring', 'Social Media', 'Photography', 'Content Writing', 'Other'];
 
 function badRequest(message) {
     return NextResponse.json({ success: false, message }, { status: 400 });
@@ -36,6 +36,7 @@ export async function POST(request) {
             convinceStrategy,
             isOtherClubAmbassador,
             skills,
+            otherSkills,
             agreedToTerms
         } = body;
 
@@ -57,6 +58,11 @@ export async function POST(request) {
             }
             if (!BLOOD_GROUPS.includes(bloodGroup)) {
                 return badRequest('Please select a valid blood group.');
+            }
+            const baSkills = Array.isArray(skills) ? skills.filter(s => BA_SKILLS.includes(s)) : [];
+            const otherSkillsText = typeof otherSkills === 'string' ? otherSkills.trim().slice(0, 500) : '';
+            if (baSkills.includes('Other') && !otherSkillsText) {
+                return badRequest('Please write your other skill(s).');
             }
         } else {
             // Basic validation (Junior / Sub Executive — unchanged)
@@ -108,6 +114,9 @@ export async function POST(request) {
                 convinceStrategy: convinceStrategy.trim(),
                 isOtherClubAmbassador,
                 skills: Array.isArray(skills) ? skills.filter(s => BA_SKILLS.includes(s)) : [],
+                otherSkills: Array.isArray(skills) && skills.includes('Other') && typeof otherSkills === 'string'
+                    ? otherSkills.trim().slice(0, 500)
+                    : '',
                 agreedToTerms: true
             } : {})
         });

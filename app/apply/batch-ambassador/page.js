@@ -8,7 +8,7 @@ import toast, { Toaster } from "react-hot-toast";
 import confetti from "canvas-confetti";
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
-const SKILL_OPTIONS = ["Poster Design", "Video Editing", "Hosting/Anchoring", "Social Media", "Photography", "Content Writing"];
+const SKILL_OPTIONS = ["Poster Design", "Video Editing", "Hosting/Anchoring", "Social Media", "Photography", "Content Writing", "Other"];
 
 export default function BatchAmbassadorApplyPage() {
     const [loading, setLoading] = useState(false);
@@ -36,6 +36,7 @@ export default function BatchAmbassadorApplyPage() {
         fbLink: "",
         isOtherClubAmbassador: "No",
         skills: [],
+        otherSkills: "",
         agreedToTerms: false
     });
 
@@ -55,12 +56,17 @@ export default function BatchAmbassadorApplyPage() {
     };
 
     const toggleSkill = (skill) => {
-        setFormData(prev => ({
-            ...prev,
-            skills: prev.skills.includes(skill)
-                ? prev.skills.filter(s => s !== skill)
-                : [...prev.skills, skill]
-        }));
+        setFormData(prev => {
+            const selected = prev.skills.includes(skill);
+            return {
+                ...prev,
+                skills: selected
+                    ? prev.skills.filter(s => s !== skill)
+                    : [...prev.skills, skill],
+                // Clear the Other text when Other is unchecked
+                otherSkills: skill === "Other" && selected ? "" : prev.otherSkills
+            };
+        });
     };
 
     const startImageUpload = async (file) => {
@@ -141,6 +147,10 @@ export default function BatchAmbassadorApplyPage() {
     const handleSubmit = async (e) => {
         e.preventDefault();
 
+        if (formData.skills.includes("Other") && !formData.otherSkills.trim()) {
+            toast.error("Please write your other skill(s).");
+            return;
+        }
         if (!formData.agreedToTerms) {
             toast.error("Please accept the declaration to submit.");
             return;
@@ -419,6 +429,14 @@ export default function BatchAmbassadorApplyPage() {
                                         </label>
                                     ))}
                                 </div>
+                                {formData.skills.includes("Other") && (
+                                    <textarea
+                                        name="otherSkills" required rows="3" maxLength="500"
+                                        value={formData.otherSkills} onChange={handleChange}
+                                        className={`${inputClass} resize-none mt-3`}
+                                        placeholder="Write your other skill(s)..."
+                                    ></textarea>
+                                )}
                             </motion.div>
 
                             {/* Photo Upload */}
