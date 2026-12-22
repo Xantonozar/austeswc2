@@ -15,8 +15,11 @@ export default function BatchAmbassadorApplyPage() {
     const [success, setSuccess] = useState(false);
     const [imageFile, setImageFile] = useState(null);
     const [imagePreview, setImagePreview] = useState(null);
+    const [imageUrl, setImageUrl] = useState(null);
     const [imageUploading, setImageUploading] = useState(false);
+    const [imageUploadFailed, setImageUploadFailed] = useState(false);
     const fileInputRef = useRef(null);
+    const uploadTokenRef = useRef(0);
     const [formData, setFormData] = useState({
         name: "",
         email: "",
@@ -60,8 +63,31 @@ export default function BatchAmbassadorApplyPage() {
         }));
     };
 
+    const startImageUpload = async (file) => {
+        const token = ++uploadTokenRef.current;
+        setImageUploading(true);
+        setImageUploadFailed(false);
+        setImageUrl(null);
+        toast.loading('Uploading photo...', { id: 'img-upload' });
+        try {
+            const url = await uploadToCloudinary(file);
+            if (uploadTokenRef.current !== token) return; // a newer selection replaced this one
+            setImageUrl(url);
+            toast.success('Photo uploaded!', { id: 'img-upload' });
+        } catch (err) {
+            if (uploadTokenRef.current !== token) return;
+            setImageUrl(null);
+            setImageUploadFailed(true);
+            toast.error('Failed to upload photo. Please try again.', { id: 'img-upload' });
+        } finally {
+            if (uploadTokenRef.current === token) setImageUploading(false);
+        }
+    };
+
     const handleImageChange = (e) => {
         const file = e.target.files[0];
+        // Reset so selecting the same file again still triggers onChange (retry path)
+        e.target.value = '';
         if (!file) return;
         if (!file.type.startsWith('image/')) {
             toast.error('Please select a valid image file.');
@@ -73,11 +99,18 @@ export default function BatchAmbassadorApplyPage() {
         }
         setImageFile(file);
         setImagePreview(URL.createObjectURL(file));
+        // Upload immediately on select — submit only sends the stored URL
+        startImageUpload(file);
     };
 
     const removeImage = () => {
+        uploadTokenRef.current++; // invalidate any in-flight upload
         setImageFile(null);
         setImagePreview(null);
+        setImageUrl(null);
+        setImageUploading(false);
+        setImageUploadFailed(false);
+        toast.dismiss('img-upload');
         if (fileInputRef.current) fileInputRef.current.value = '';
     };
 
@@ -112,27 +145,17 @@ export default function BatchAmbassadorApplyPage() {
             toast.error("Please accept the declaration to submit.");
             return;
         }
-        if (!imageFile) {
-            toast.error("Please upload a photo.", { id: "img-upload" });
+        if (imageUploading) {
+            toast.error("Please wait, your photo is still uploading.", { id: "img-upload" });
+            return;
+        }
+        if (!imageUrl) {
+            toast.error("Please upload a photo first.", { id: "img-upload" });
             return;
         }
 
         setLoading(true);
         try {
-            let imageUrl = null;
-            setImageUploading(true);
-            toast.loading('Uploading photo...', { id: 'img-upload' });
-            try {
-                imageUrl = await uploadToCloudinary(imageFile);
-                toast.success('Photo uploaded!', { id: 'img-upload' });
-            } catch (err) {
-                toast.error('Failed to upload photo. Please try again.', { id: 'img-upload' });
-                setLoading(false);
-                setImageUploading(false);
-                return;
-            }
-            setImageUploading(false);
-
             const res = await fetch("/api/applications/apply", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -438,6 +461,36 @@ export default function BatchAmbassadorApplyPage() {
                                                 <Upload className="w-3 h-3" /> {imageFile?.name}
                                             </p>
                                         </div>
+                                        {imageUploading && (
+                                            <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center gap-2">
+                                                <Loader2 className="w-8 h-8 text-white animate-spin" />
+                                                <p className="text-white text-sm font-bold">Uploading photo...</p>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                                {imagePreview && !imageUploading && imageUrl && (
+                                    <p className="mt-2 text-sm font-bold text-emerald-600 flex items-center gap-1.5">
+                                        <CheckCircle className="w-4 h-4" /> Photo uploaded
+                                    </p>
+                                )}
+                                {imagePreview && !imageUploading && imageUploadFailed && (
+                                    <div className="mt-2 flex items-center gap-3">
+                                        <p className="text-sm font-bold text-red-600">Photo upload failed.</p>
+                                        <button
+                                            type="button"
+                                            onClick={() => imageFile && startImageUpload(imageFile)}
+                                            className="text-sm font-bold text-emerald-700 underline hover:text-emerald-800"
+                                        >
+                                            Retry upload
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => fileInputRef.current?.click()}
+                                            className="text-sm font-bold text-slate-600 underline hover:text-slate-800"
+                                        >
+                                            Choose another photo
+                                        </button>
                                     </div>
                                 )}
                             </motion.div>
@@ -459,11 +512,14 @@ export default function BatchAmbassadorApplyPage() {
                             <motion.button
                                 variants={itemVariants}
                                 type="submit"
-                                disabled={loading || imageUploading}
+                                disabled={loading || imageUploading || !imageUrl}
                                 className="w-full bg-slate-900 text-white font-bold py-4 rounded-xl hover:bg-slate-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                             >
-                                {(loading || imageUploading) ? <Loader2 className="w-6 h-6 animate-spin" /> : "Submit Application"}
+                                {loading ? <Loader2 className="w-6 h-6 animate-spin" /> : imageUploading ? <><Loader2 className="w-6 h-6 animate-spin" /> Uploading photo...</> : "Submit Application"}
                             </motion.button>
+                            {!imageUrl && !imageUploading && (
+                                <p className="text-center text-xs text-slate-500">Upload your photo above to enable submit.</p>
+                            )}
 
                         </form>
                     </div>
