@@ -36,6 +36,56 @@ function formatBaSkills(app) {
     return parts.join(", ");
 }
 
+// Face-aware Cloudinary crop for thumbnails; falls back to the original URL
+// for non-Cloudinary links or URLs that already carry a transformation.
+function cloudinaryFaceCrop(url, width, height) {
+    try {
+        const u = new URL(url);
+        if (u.hostname !== "res.cloudinary.com") return url;
+        const parts = u.pathname.split("/");
+        const idx = parts.indexOf("upload");
+        if (idx === -1 || parts[idx - 1] !== "image") return url;
+        const next = parts[idx + 1] || "";
+        if (next && !/^v\d+$/.test(next) && (next.includes("_") || next.includes(","))) return url;
+        parts.splice(idx + 1, 0, `c_fill,g_face,w_${width},h_${height}`);
+        u.pathname = parts.join("/");
+        return u.toString();
+    } catch {
+        return url;
+    }
+}
+
+function formatAppliedDate(value, includeTime = false) {
+    if (!value) return "—";
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return "—";
+    return d.toLocaleString("en-GB", {
+        day: "2-digit", month: "short", year: "numeric",
+        ...(includeTime ? { hour: "numeric", minute: "2-digit" } : {}),
+    });
+}
+
+// Table thumbnail with initial-letter fallback if the photo fails to load.
+function ApplicantPhoto({ app }) {
+    const [failed, setFailed] = useState(false);
+    if (!app.imageUrl || failed) {
+        return (
+            <div className="w-14 h-[4.5rem] rounded-xl bg-gradient-to-br from-indigo-100 to-violet-100 border-2 border-white shadow-md flex items-center justify-center text-xl font-black text-indigo-400">
+                {app.name?.[0] || "?"}
+            </div>
+        );
+    }
+    return (
+        <img
+            src={cloudinaryFaceCrop(app.imageUrl, 168, 216)}
+            alt={app.name}
+            loading="lazy"
+            onError={() => setFailed(true)}
+            className="w-14 h-[4.5rem] rounded-xl object-cover object-top border-2 border-white shadow-md group-hover:scale-105 group-hover:shadow-lg transition-all"
+        />
+    );
+}
+
 function StatusBadge({ status }) {
     const m = STATUS_META[status] || STATUS_META.Pending;
     return (
@@ -49,13 +99,15 @@ function StatusBadge({ status }) {
 /* ─── Detail Modal ────────────────────────────── */
 function ApplicationModal({ app, onClose, onAccept, onReject, onDelete, pendingAction }) {
     const isPending = pendingAction?.id === app?._id;
+    const [photoFailed, setPhotoFailed] = useState(false);
+    useEffect(() => { setPhotoFailed(false); }, [app?._id, app?.imageUrl]);
     if (!app) return null;
 
     const isBA = app.role === "Batch Ambassador";
-    const teamPrefs = isBA
+    const reachOrTeams = isBA
         ? app.convinceStrategy
         : app.teamPreferences?.filter(t => t?.trim()).map((t, i) => `${i + 1}. ${t}`).join(", ");
-    const skills = isBA ? app.motivation : app.skillHelp;
+    const whyOrSkills = isBA ? app.motivation : app.skillHelp;
     const rm = ROLE_META[app.role] || ROLE_META["Batch Ambassador"];
 
     return (
@@ -73,12 +125,19 @@ function ApplicationModal({ app, onClose, onAccept, onReject, onDelete, pendingA
                 onClick={e => e.stopPropagation()}
             >
                 {/* Photo Header */}
-                <div className="relative">
-                    {app.imageUrl ? (
-                        <img src={app.imageUrl} alt={app.name} className="w-full h-44 sm:h-56 object-cover sm:rounded-t-[2rem]" />
+                <div className="relative bg-slate-100 sm:rounded-t-[2rem] overflow-hidden">
+                    {app.imageUrl && !photoFailed ? (
+                        <a href={app.imageUrl} target="_blank" rel="noreferrer" title="Open full photo" className="block relative h-72 sm:h-96">
+                            <img src={app.imageUrl} alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover object-top blur-2xl scale-110 opacity-40" />
+                            <img
+                                src={app.imageUrl} alt={app.name}
+                                onError={() => setPhotoFailed(true)}
+                                className="relative h-full w-auto max-w-full mx-auto object-contain"
+                            />
+                        </a>
                     ) : (
-                        <div className="w-full h-44 sm:h-56 bg-gradient-to-br from-indigo-100 via-sky-50 to-violet-100 sm:rounded-t-[2rem] flex items-center justify-center">
-                            <span className="text-5xl sm:text-6xl font-black text-indigo-300 select-none">{app.name?.[0]}</span>
+                        <div className="w-full h-56 sm:h-64 bg-gradient-to-br from-indigo-100 via-sky-50 to-violet-100 flex items-center justify-center">
+                            <span className="text-5xl sm:text-6xl font-black text-indigo-300 select-none">{app.name?.[0] || "?"}</span>
                         </div>
                     )}
                     <button onClick={onClose} className="absolute top-3 right-3 sm:top-4 sm:right-4 bg-white/90 backdrop-blur hover:bg-red-50 text-slate-500 hover:text-red-600 p-2.5 rounded-full shadow-lg transition-colors">
@@ -100,10 +159,13 @@ function ApplicationModal({ app, onClose, onAccept, onReject, onDelete, pendingA
                             { icon: Mail,     label: "Email",      val: app.email },
                             { icon: Phone,    label: "Phone",      val: app.phone },
                             { icon: Hash,     label: "Student ID", val: app.studentId },
-                            { icon: BookOpen, label: "Dept / Sem", val: `${app.department} · ${app.semester}` },
-                            { icon: Layers,   label: "Section",    val: app.section || "—" },
-                            { icon: Star,     label: isBA ? "BA of Other Club" : "Other Club", val: isBA ? (app.isOtherClubAmbassador || "No") : (app.isOtherClubExecutive || app.isOtherClubAmbassador || "No") },
+                            { icon: BookOpen, label: "Department",    val: app.department || "—" },
+                            { icon: BookOpen, label: "Year-Semester", val: app.semester || "—" },
+                            { icon: Layers,   label: "Lab Group",     val: app.section || "—" },
                             ...(isBA ? [{ icon: Droplet, label: "Blood Group", val: app.bloodGroup || "—" }] : []),
+                            { icon: Star,     label: isBA ? "BA of Other Club" : "Other Club", val: isBA ? (app.isOtherClubAmbassador || "No") : (app.isOtherClubExecutive || app.isOtherClubAmbassador || "No") },
+                            ...(isBA ? [{ icon: CheckCircle, label: "Declaration Agreed", val: app.agreedToTerms ? "Yes" : "No" }] : []),
+                            { icon: Calendar, label: "Applied",       val: formatAppliedDate(app.createdAt, true) },
                         ].map(({ icon: Icon, label, val }) => (
                             <div key={label} className="flex items-start gap-3 bg-slate-50 rounded-xl sm:rounded-2xl p-3 sm:p-3.5 border border-slate-100">
                                 <div className="w-8 h-8 rounded-lg sm:rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0">
@@ -127,10 +189,10 @@ function ApplicationModal({ app, onClose, onAccept, onReject, onDelete, pendingA
 
                     {/* Text blocks */}
                     {[
-                        { icon: Layers,   label: isBA ? "How They'll Reach Batchmates" : "Team Preferences", val: teamPrefs || "N/A" },
-                        { icon: Star,     label: isBA ? "Why Batch Ambassador" : "Skills & Help",     val: skills || "N/A" },
-                        ...(isBA && (app.skills?.length || app.otherSkills?.trim()) ? [{ icon: Star, label: "Skills", val: formatBaSkills(app) }] : []),
-                        { icon: BookOpen, label: "Experience",        val: app.experience || "No experience mentioned." },
+                        { icon: Star,     label: isBA ? "Why Batch Ambassador" : "Skills & Help",     val: whyOrSkills || "—" },
+                        { icon: Layers,   label: isBA ? "How They'll Reach Batchmates" : "Team Preferences", val: reachOrTeams || "—" },
+                        ...(isBA ? [{ icon: Star, label: "Skills", val: formatBaSkills(app) || "—" }] : []),
+                        { icon: BookOpen, label: "Past Experience",   val: app.experience || "No experience mentioned." },
                     ].map(({ icon: Icon, label, val }) => (
                         <div key={label} className="rounded-xl sm:rounded-2xl border border-slate-100 bg-slate-50 p-3.5 sm:p-4">
                             <p className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">
@@ -267,14 +329,18 @@ export default function ApplicationsAdmin() {
     // Derive available semesters from application data
     const availableSemesters = getSemestersFromItems(applications);
 
-    // Pre-filter by role and semester for counts
-    const roleSemesterFiltered = applications.filter(app => {
-        // "All" hides Junior Executive by default
+    // Role-only filter ("All" hides Junior Executive by default)
+    const roleFiltered = applications.filter(app => {
         if (filterRole === "All" && app.role === "Junior Executive") return false;
-        const roleMatch = filterRole === "All" || app.role === filterRole;
-        const semesterMatch = semesterFilter === "all" || getSemesterFromDate(app.createdAt) === semesterFilter;
-        return roleMatch && semesterMatch;
+        return filterRole === "All" || app.role === filterRole;
     });
+    // Semester-only filter (all roles) — used for role button counts + overview
+    const semesterFilteredApps = applications.filter(app =>
+        semesterFilter === "all" || getSemesterFromDate(app.createdAt) === semesterFilter
+    );
+    const roleSemesterFiltered = roleFiltered.filter(app =>
+        semesterFilter === "all" || getSemesterFromDate(app.createdAt) === semesterFilter
+    );
 
     const counts = {
         All:      roleSemesterFiltered.length,
@@ -283,11 +349,12 @@ export default function ApplicationsAdmin() {
         Rejected: roleSemesterFiltered.filter(a => a.status === "Rejected").length,
     };
 
-    // Count applications per semester
+    // Semester tab counts come from the role-filtered set only, so switching
+    // semester tabs never changes the numbers shown on the tabs themselves.
     const semesterCounts = {
-        'all': roleSemesterFiltered.length,
+        'all': roleFiltered.length,
         ...availableSemesters.reduce((acc, sem) => {
-            acc[sem] = roleSemesterFiltered.filter(a => getSemesterFromDate(a.createdAt) === sem).length;
+            acc[sem] = roleFiltered.filter(a => getSemesterFromDate(a.createdAt) === sem).length;
             return acc;
         }, {})
     };
@@ -296,10 +363,13 @@ export default function ApplicationsAdmin() {
         const statusMatch = filterStatus === "All" || app.status === filterStatus;
         const q = search.toLowerCase();
         const searchMatch = !q
-            || app.name.toLowerCase().includes(q)
-            || app.email.toLowerCase().includes(q)
-            || app.studentId.toLowerCase().includes(q)
-            || app.department.toLowerCase().includes(q);
+            || (app.name || "").toLowerCase().includes(q)
+            || (app.email || "").toLowerCase().includes(q)
+            || (app.studentId || "").toLowerCase().includes(q)
+            || (app.department || "").toLowerCase().includes(q)
+            || (app.role || "").toLowerCase().includes(q)
+            || (app.bloodGroup || "").toLowerCase().includes(q)
+            || formatBaSkills(app).toLowerCase().includes(q);
         return statusMatch && searchMatch;
     });
 
@@ -311,27 +381,33 @@ export default function ApplicationsAdmin() {
 
         const exportData = filtered.map(app => {
             const isBatchAmbassador = app.role === "Batch Ambassador";
-            const teamPrefs = isBatchAmbassador
+            const reachOrTeams = isBatchAmbassador
                 ? app.convinceStrategy || "—"
                 : app.teamPreferences?.filter(t => t?.trim()).map((t, i) => `${i + 1}. ${t}`).join("\n") || "—";
-            const skills = isBatchAmbassador
+            const whyOrSkills = isBatchAmbassador
                 ? app.motivation || "—"
                 : app.skillHelp || "—";
 
             return {
                 "Name": app.name,
                 "Role": app.role,
-                "Semester": app.semester,
+                "Year-Semester": app.semester,
                 "Department": app.department,
                 "Lab Group": app.section || "—",
                 "Student ID": app.studentId,
                 "Email": app.email,
                 "Phone Number": app.phone,
-                "Skills / Motivation": skills,
-                "Team Preferences / Strategy": teamPrefs,
+                "Why BA / Skills & Help": whyOrSkills,
+                "Reach Batchmates / Team Preferences": reachOrTeams,
                 "Experience": app.experience || "—",
                 "Blood Group": app.bloodGroup || "—",
                 "Skills": formatBaSkills(app) || "—",
+                "Facebook Link": app.fbLink || "—",
+                "Other Club BA": isBatchAmbassador
+                    ? (app.isOtherClubAmbassador || "No")
+                    : (app.isOtherClubExecutive || app.isOtherClubAmbassador || "No"),
+                "Declaration": isBatchAmbassador ? (app.agreedToTerms ? "Yes" : "No") : "—",
+                "Applied Date": formatAppliedDate(app.createdAt, true),
                 "Status": app.status,
                 "Image Link": app.imageUrl || "No Image"
             };
@@ -339,9 +415,9 @@ export default function ApplicationsAdmin() {
 
         const ws = XLSX.utils.json_to_sheet(exportData);
         
-        // Add clickable hyperlinks to the 'Image Link' column (Column O = index 14)
+        // Add clickable hyperlinks to the 'Image Link' column (Column S = index 18)
         for (let i = 0; i < filtered.length; i++) {
-            const cellAddress = `O${i + 2}`;
+            const cellAddress = `S${i + 2}`;
             const cell = ws[cellAddress];
             if (cell && cell.v !== "No Image") {
                 cell.l = { Target: cell.v, Tooltip: "Click to open image" };
@@ -352,17 +428,21 @@ export default function ApplicationsAdmin() {
         ws['!cols'] = [
             { wch: 28 }, // Name
             { wch: 18 }, // Role
-            { wch: 12 }, // Semester
+            { wch: 14 }, // Year-Semester
             { wch: 30 }, // Department
             { wch: 12 }, // Lab Group
             { wch: 20 }, // Student ID
             { wch: 32 }, // Email
             { wch: 18 }, // Phone Number
-            { wch: 45 }, // Skills / Motivation
-            { wch: 40 }, // Team Preferences / Strategy
+            { wch: 45 }, // Why BA / Skills & Help
+            { wch: 40 }, // Reach Batchmates / Team Preferences
             { wch: 45 }, // Experience
             { wch: 14 }, // Blood Group
             { wch: 35 }, // Skills
+            { wch: 40 }, // Facebook Link
+            { wch: 14 }, // Other Club BA
+            { wch: 12 }, // Declaration
+            { wch: 20 }, // Applied Date
             { wch: 12 }, // Status
             { wch: 55 }  // Image Link
         ];
@@ -524,7 +604,9 @@ export default function ApplicationsAdmin() {
                     {/* Role */}
                     <div className="flex gap-1.5 bg-white border border-slate-200 rounded-2xl p-1.5 shadow-sm self-start flex-wrap">
                         {["All","Batch Ambassador","Junior Executive","Sub Executive"].map(r => {
-                            const roleCount = r === "All" ? applications.length : applications.filter(a => a.role === r).length;
+                            const roleCount = r === "All"
+                                ? semesterFilteredApps.filter(a => a.role !== "Junior Executive").length
+                                : semesterFilteredApps.filter(a => a.role === r).length;
                             return (
                                 <button key={r} onClick={() => setFilterRole(r)}
                                     className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap ${filterRole === r ? "bg-slate-900 text-white shadow-md" : "text-slate-500 hover:bg-slate-50"}`}>
@@ -537,7 +619,8 @@ export default function ApplicationsAdmin() {
 
                 <p className="flex items-center gap-1.5 text-xs font-bold text-slate-400 -mt-2">
                     <Filter className="w-3.5 h-3.5" />
-                    Showing <span className="text-slate-700 mx-1">{filtered.length}</span> of {applications.length} applications
+                    Showing <span className="text-slate-700 mx-1">{filtered.length}</span> of {roleSemesterFiltered.length} applications
+                    <span className="text-indigo-600">({semesterFilter === "all" ? "All Time" : semesterFilter})</span>
                     {filterRole !== "All" && <span className="text-indigo-600">({filterRole})</span>}
                 </p>
 
@@ -553,10 +636,10 @@ export default function ApplicationsAdmin() {
                         </div>
                     ) : (
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse min-w-[1900px]">
+                            <table className="w-full text-left border-collapse min-w-[2400px]">
                                 <thead>
                                     <tr className="bg-slate-50/80 border-b border-slate-100">
-                                        {["Photo","Name","Email","Phone","Student ID","Department","Semester","Section","Team Preferences","Skills","Experience","Other Club","FB","Status","Actions"].map(h => (
+                                        {["Photo","Name","Email","Phone","Student ID","Department","Year-Semester","Lab Group","Blood Group","Why BA / Skills & Help","Reach Batchmates / Team Preferences","Skills","Experience","Other Club BA","FB","Applied","Status","Actions"].map(h => (
                                             <th key={h} className="px-4 py-5 text-xs font-black uppercase tracking-wider text-slate-500 whitespace-nowrap">
                                                 {h}
                                             </th>
@@ -568,10 +651,11 @@ export default function ApplicationsAdmin() {
                                         {filtered.map((app, i) => {
                                             const rm = ROLE_META[app.role] || ROLE_META["Batch Ambassador"];
                                             const isBA = app.role === "Batch Ambassador";
-                                            const teamPrefs = isBA
+                                            const reachOrTeams = isBA
                                                 ? app.convinceStrategy
                                                 : app.teamPreferences?.filter(t => t?.trim()).map((t, idx) => `${idx + 1}. ${t}`).join(", ");
-                                            const skills = isBA ? app.motivation : app.skillHelp;
+                                            const whyOrSkills = isBA ? app.motivation : app.skillHelp;
+                                            const baSkills = isBA ? formatBaSkills(app) : "";
                                             return (
                                                 <motion.tr
                                                     key={app._id}
@@ -583,23 +667,15 @@ export default function ApplicationsAdmin() {
                                                 >
                                                     {/* Photo */}
                                                     <td className="px-4 py-4">
-                                                        {app.imageUrl ? (
-                                                            <button onClick={() => setSelected(app)} className="block">
-                                                                <img
-                                                                    src={app.imageUrl} alt={app.name}
-                                                                    className="w-14 h-14 rounded-xl object-cover border-2 border-white shadow-md group-hover:scale-105 group-hover:shadow-lg transition-all"
-                                                                />
-                                                            </button>
-                                                        ) : (
-                                                            <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-indigo-100 to-violet-100 border-2 border-white shadow-md flex items-center justify-center text-xl font-black text-indigo-400">
-                                                                {app.name?.[0]}
-                                                            </div>
-                                                        )}
+                                                        <button onClick={() => setSelected(app)} className="block" title="View details">
+                                                            <ApplicantPhoto app={app} />
+                                                        </button>
                                                     </td>
 
                                                     {/* Name */}
-                                                    <td className="px-4 py-4">
+                                                    <td className="px-4 py-4 min-w-[180px]">
                                                         <p className="font-black text-slate-900 text-sm leading-tight">{app.name}</p>
+                                                        <span className={`inline-block mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${rm.bg} ${rm.text} ${rm.border}`}>{app.role}</span>
                                                     </td>
 
                                                     {/* Email */}
@@ -622,24 +698,34 @@ export default function ApplicationsAdmin() {
                                                         <p className="text-sm font-bold text-slate-700">{app.department}</p>
                                                     </td>
 
-                                                    {/* Semester */}
+                                                    {/* Year-Semester */}
                                                     <td className="px-4 py-4">
-                                                        <p className="text-sm text-slate-600">{app.semester}</p>
+                                                        <p className="text-sm text-slate-600 whitespace-nowrap">{app.semester || "—"}</p>
                                                     </td>
 
-                                                    {/* Section */}
+                                                    {/* Lab Group */}
                                                     <td className="px-4 py-4">
-                                                        <p className="text-sm text-slate-600">{app.section || "—"}</p>
+                                                        <p className="text-sm text-slate-600 whitespace-nowrap">{app.section || "—"}</p>
                                                     </td>
 
-                                                    {/* Team Preferences */}
-                                                    <td className="px-4 py-4 max-w-[260px]">
-                                                        <p className="text-sm text-slate-600 leading-relaxed line-clamp-3" title={teamPrefs}>{teamPrefs || "—"}</p>
+                                                    {/* Blood Group */}
+                                                    <td className="px-4 py-4">
+                                                        <p className="text-sm font-bold text-rose-500 whitespace-nowrap">{app.bloodGroup || "—"}</p>
                                                     </td>
 
-                                                    {/* Skills */}
+                                                    {/* Why BA / Skills & Help */}
                                                     <td className="px-4 py-4 max-w-[260px]">
-                                                        <p className="text-sm text-slate-600 leading-relaxed line-clamp-3" title={skills}>{skills || "—"}</p>
+                                                        <p className="text-sm text-slate-600 leading-relaxed line-clamp-3" title={whyOrSkills}>{whyOrSkills || "—"}</p>
+                                                    </td>
+
+                                                    {/* Reach Batchmates / Team Preferences */}
+                                                    <td className="px-4 py-4 max-w-[260px]">
+                                                        <p className="text-sm text-slate-600 leading-relaxed line-clamp-3" title={reachOrTeams}>{reachOrTeams || "—"}</p>
+                                                    </td>
+
+                                                    {/* Skills (BA checkboxes incl. Other text) */}
+                                                    <td className="px-4 py-4 max-w-[220px]">
+                                                        <p className="text-sm text-slate-600 leading-relaxed line-clamp-3" title={baSkills}>{baSkills || "—"}</p>
                                                     </td>
 
                                                     {/* Experience */}
@@ -660,6 +746,11 @@ export default function ApplicationsAdmin() {
                                                             className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg border border-blue-100 transition-colors">
                                                             <Facebook className="w-3.5 h-3.5" /> FB
                                                         </a>
+                                                    </td>
+
+                                                    {/* Applied */}
+                                                    <td className="px-4 py-4">
+                                                        <p className="text-sm text-slate-600 whitespace-nowrap">{formatAppliedDate(app.createdAt)}</p>
                                                     </td>
 
                                                     {/* Status */}
@@ -706,13 +797,13 @@ export default function ApplicationsAdmin() {
                 <section className="space-y-6">
                     <h2 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
                         <LayoutGrid className="w-5 h-5 text-indigo-600" />
-                        Application Overview
+                        Application Overview — {semesterFilter === "all" ? "All Time" : semesterFilter}
                     </h2>
 
                     {/* Role Breakdown */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                         {["Batch Ambassador", "Junior Executive", "Sub Executive"].map(role => {
-                            const roleApps = applications.filter(a => a.role === role);
+                            const roleApps = semesterFilteredApps.filter(a => a.role === role);
                             const accepted = roleApps.filter(a => a.status === "Accepted").length;
                             const pending = roleApps.filter(a => a.status === "Pending").length;
                             const rejected = roleApps.filter(a => a.status === "Rejected").length;
