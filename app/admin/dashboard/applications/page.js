@@ -70,18 +70,18 @@ function ApplicantPhoto({ app }) {
     const [failed, setFailed] = useState(false);
     if (!app.imageUrl || failed) {
         return (
-            <div className="w-14 h-[4.5rem] rounded-xl bg-gradient-to-br from-indigo-100 to-violet-100 border-2 border-white shadow-md flex items-center justify-center text-xl font-black text-indigo-400">
+            <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-indigo-100 to-violet-100 border-2 border-white shadow-md flex items-center justify-center text-xl font-black text-indigo-400">
                 {app.name?.[0] || "?"}
             </div>
         );
     }
     return (
         <img
-            src={cloudinaryFaceCrop(app.imageUrl, 168, 216)}
+            src={cloudinaryFaceCrop(app.imageUrl, 168, 168)}
             alt={app.name}
             loading="lazy"
             onError={() => setFailed(true)}
-            className="w-14 h-[4.5rem] rounded-xl object-cover object-top border-2 border-white shadow-md group-hover:scale-105 group-hover:shadow-lg transition-all"
+            className="w-14 h-14 rounded-xl object-cover object-top border-2 border-white shadow-md group-hover:scale-105 group-hover:shadow-lg transition-all"
         />
     );
 }
