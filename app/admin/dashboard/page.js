@@ -253,6 +253,12 @@ export default function AdminDashboardOverview() {
                         color="bg-blue-600"
                     />
                     <NavCard
+                        title="Routine Collection"
+                        href="/admin/dashboard/routine-collection"
+                        icon={Calendar}
+                        color="bg-emerald-600"
+                    />
+                    <NavCard
                         title="Routine"
                         href="/admin/dashboard/routine"
                         icon={Clock}
