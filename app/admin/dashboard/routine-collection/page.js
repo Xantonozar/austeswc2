@@ -75,7 +75,7 @@ export default function RoutineCollectionAdmin() {
         try {
             let data = await postAction({ action: 'start', id: record._id, force });
             if (data.cached) {
-                toast.success(`Used cached ${record.department} ${record.yearSemester} ${record.section} routine for ${record.name}`);
+                toast.success(`Used cached ${[record.department, record.yearSemester, record.section].filter(Boolean).join(' ')} routine for ${record.name}`);
                 await fetchRecords();
                 return data;
             }
@@ -300,7 +300,7 @@ export default function RoutineCollectionAdmin() {
                                                 <td className="px-4 py-3 font-semibold text-slate-900">{r.name}</td>
                                                 <td className="px-4 py-3 text-slate-600">{r.department}</td>
                                                 <td className="px-4 py-3 text-slate-600">{r.yearSemester}</td>
-                                                <td className="px-4 py-3 text-slate-600">{r.section}</td>
+                                                <td className="px-4 py-3 text-slate-600">{r.section || '—'}</td>
                                                 <td className="px-4 py-3">
                                                     <span className={`text-[10px] font-black uppercase px-2 py-1 rounded-full ${cls}`}>{label}</span>
                                                     {r.extractionStatus === 'approved' && (
@@ -389,7 +389,7 @@ export default function RoutineCollectionAdmin() {
                             </button>
                         </div>
                         <p className="text-xs text-slate-500 mb-4">
-                            {reviewRecord.department} · {reviewRecord.yearSemester} · {reviewRecord.section}.
+                            {[reviewRecord.department, reviewRecord.yearSemester, reviewRecord.section].filter(Boolean).join(' · ')}.
                             Fix flagged course codes, then approve. Flagged cells do not count until approved.
                         </p>
                         <table className="w-full text-xs mb-5">

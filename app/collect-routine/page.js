@@ -29,9 +29,16 @@ export default function CollectRoutinePage() {
             if (name === 'department' && value !== 'Architecture' && next.yearSemester.startsWith('5')) {
                 next.yearSemester = '';
             }
+            // BBA has no section / lab group.
+            if (name === 'department' && value === 'BBA') {
+                next.section = '';
+            }
             return next;
         });
         if (errors[name]) setErrors(prev => ({ ...prev, [name]: '' }));
+        if (name === 'department' && value === 'BBA' && errors.section) {
+            setErrors(prev => ({ ...prev, section: '' }));
+        }
         setFormError('');
     };
 
@@ -101,7 +108,7 @@ export default function CollectRoutinePage() {
         if (!form.name.trim()) next.name = 'Name is required';
         if (!form.department) next.department = 'Select your department';
         if (!form.yearSemester) next.yearSemester = 'Select your year-semester';
-        if (!form.section) next.section = 'Select your section / lab group';
+        if (form.department !== 'BBA' && !form.section) next.section = 'Select your section / lab group';
         if (!routineImageUrl) next.routine = 'Upload your routine image';
         setErrors(next);
         return Object.keys(next).length === 0;
@@ -117,7 +124,13 @@ export default function CollectRoutinePage() {
             const res = await fetch('/api/collect-routine', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ...form, name: form.name.trim(), routineImageUrl, routinePublicId })
+                body: JSON.stringify({
+                    ...form,
+                    name: form.name.trim(),
+                    section: form.department === 'BBA' ? '' : form.section,
+                    routineImageUrl,
+                    routinePublicId,
+                })
             });
             const data = await res.json().catch(() => ({}));
 
@@ -176,6 +189,7 @@ export default function CollectRoutinePage() {
     }
 
     const yearOptions = YEAR_SEMESTERS.filter(y => form.department === 'Architecture' || !y.startsWith('5'));
+    const isBBA = form.department === 'BBA';
 
     return (
         <div className="min-h-screen bg-[#F8FAFC] py-8 px-4 sm:px-6 font-sans">
@@ -240,20 +254,23 @@ export default function CollectRoutinePage() {
                         </div>
 
                         <div>
-                            <label htmlFor="section" className={labelClass}>Section / Lab Group *</label>
+                            <label htmlFor="section" className={labelClass}>Section / Lab Group{isBBA ? '' : ' *'}</label>
                             <div className="relative">
                                 <Users className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
                                 <select
                                     id="section" name="section"
-                                    value={form.section} onChange={handleChange}
-                                    className={fieldClass('section', 'pl-11 appearance-none pr-10')}
+                                    value={isBBA ? '' : form.section} onChange={handleChange}
+                                    disabled={isBBA}
+                                    className={`${fieldClass('section', 'pl-11 appearance-none pr-10')} ${isBBA ? 'bg-slate-50 text-slate-400 cursor-not-allowed' : ''}`}
                                 >
-                                    <option value="">Select</option>
+                                    <option value="">{isBBA ? 'Not applicable' : 'Select'}</option>
                                     {SECTIONS.map(s => <option key={s} value={s}>{s}</option>)}
                                 </select>
                                 <ChevronDown className="w-4 h-4 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" />
                             </div>
-                            {errorText('section')}
+                            {isBBA ? (
+                                <p className="text-xs font-semibold text-slate-400 mt-1.5 ml-1">BBA — no section needed</p>
+                            ) : errorText('section')}
                         </div>
                     </div>
 

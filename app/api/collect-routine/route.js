@@ -9,10 +9,6 @@ const YEAR_SEMESTERS = ['1-1', '1-2', '2-1', '2-2', '3-1', '3-2', '4-1', '4-2', 
 const SECTIONS = ['A-1', 'A-2', 'B-1', 'B-2', 'C-1', 'C-2', 'D-1', 'D-2'];
 const SEMESTER = 'Spring 2026';
 
-function escapeRegex(value) {
-    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 export async function POST(req) {
     try {
         const body = await req.json().catch(() => null);
@@ -23,7 +19,10 @@ export async function POST(req) {
         const name = typeof body.name === 'string' ? body.name.trim() : '';
         const department = typeof body.department === 'string' ? body.department.trim() : '';
         const yearSemester = typeof body.yearSemester === 'string' ? body.yearSemester.trim() : '';
-        const section = typeof body.section === 'string' ? body.section.trim() : '';
+        // BBA has no section / lab group — always store empty for BBA.
+        const section = department === 'BBA'
+            ? ''
+            : (typeof body.section === 'string' ? body.section.trim() : '');
         const routineImageUrl = typeof body.routineImageUrl === 'string' ? body.routineImageUrl.trim() : '';
         const routinePublicId = typeof body.routinePublicId === 'string' ? body.routinePublicId.trim() : '';
 
@@ -35,7 +34,9 @@ export async function POST(req) {
         else if (department && department !== 'Architecture' && yearSemester.startsWith('5')) {
             fieldErrors.yearSemester = '5-1 / 5-2 is only for Architecture';
         }
-        if (!SECTIONS.includes(section)) fieldErrors.section = 'Select your section / lab group';
+        if (department !== 'BBA' && !SECTIONS.includes(section)) {
+            fieldErrors.section = 'Select your section / lab group';
+        }
         if (!routineImageUrl) fieldErrors.routine = 'Upload your routine image';
         else if (!routineImageUrl.startsWith('https://res.cloudinary.com/')) {
             fieldErrors.routine = 'Routine upload did not finish. Please upload again';
@@ -49,21 +50,6 @@ export async function POST(req) {
         }
 
         await connectDB();
-
-        const existing = await RoutineCollection.findOne({
-            name: { $regex: `^${escapeRegex(name)}$`, $options: 'i' },
-            department,
-            yearSemester,
-            section,
-            semester: SEMESTER,
-        }).lean();
-
-        if (existing) {
-            return NextResponse.json(
-                { error: 'This routine was already submitted for this name, department, year-semester and section.' },
-                { status: 409 }
-            );
-        }
 
         const record = await RoutineCollection.create({
             name,

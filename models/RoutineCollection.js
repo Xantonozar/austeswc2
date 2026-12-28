@@ -39,8 +39,10 @@ const RoutineCollectionSchema = new mongoose.Schema({
     },
     section: {
         type: String,
-        required: [true, 'Section / lab group is required'],
-        enum: ['A-1', 'A-2', 'B-1', 'B-2', 'C-1', 'C-2', 'D-1', 'D-2'],
+        // BBA has no section / lab group; required for every other department.
+        required: function () { return this.department !== 'BBA'; },
+        default: '',
+        enum: ['', 'A-1', 'A-2', 'B-1', 'B-2', 'C-1', 'C-2', 'D-1', 'D-2'],
     },
     routineImageUrl: {
         type: String,
