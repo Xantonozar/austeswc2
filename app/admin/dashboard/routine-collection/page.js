@@ -79,11 +79,11 @@ export default function RoutineCollectionAdmin() {
                 await fetchRecords();
                 return data;
             }
-            const deadline = Date.now() + 8 * 60 * 1000;
+            const deadline = Date.now() + 12 * 60 * 1000;
             while (Date.now() < deadline) {
                 data = await postAction({ action: 'poll', id: record._id });
                 if (data.status === 'extracting') {
-                    await new Promise(r => setTimeout(r, 3000));
+                    await new Promise(r => setTimeout(r, 8000));
                     continue;
                 }
                 if (data.status === 'failed') throw new Error(data.error || 'Extraction failed');
