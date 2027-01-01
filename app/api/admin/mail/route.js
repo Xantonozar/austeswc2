@@ -1,40 +1,11 @@
 import { NextResponse } from 'next/server';
 import { getAdminFromSession } from '@/lib/auth';
+import { buildEmailHtml, buildEmailText } from '@/lib/mailTemplate';
 
 export const dynamic = 'force-dynamic';
 
 const MAX_RECIPIENTS = 50;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function escapeHtml(text) {
-    return text
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
-
-// Escape first, then apply **bold**, linkify plain https URLs, and
-// turn blank lines into paragraphs / single newlines into <br>.
-function bodyToHtml(body) {
-    const escaped = escapeHtml(body.trim());
-    const bolded = escaped.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    const linked = bolded.replace(
-        /(https:\/\/[^\s<]+)/g,
-        (url) => {
-            // Keep trailing punctuation / closing bold tag out of the href.
-            const match = url.match(/^(.*?)([.,;:!?)]*)$/);
-            const href = match[1];
-            const tail = match[2] || '';
-            return `<a href="${href}">${href}</a>${tail}`;
-        }
-    );
-    return linked
-        .split(/\n{2,}/)
-        .map((para) => `<p style="margin:0 0 14px;">${para.replace(/\n/g, '<br>')}</p>`)
-        .join('\n');
-}
 
 export async function POST(req) {
     try {
@@ -109,7 +80,8 @@ export async function POST(req) {
             name: process.env.BREVO_SENDER_NAME || 'AUSTESWC',
             email: process.env.BREVO_SENDER_EMAIL || 'zadidsalman@gmail.com',
         };
-        const htmlContent = `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#1a2e1a;max-width:600px;margin:0 auto;padding:20px;">${bodyToHtml(body)}</div>`;
+        const htmlContent = buildEmailHtml(subject, body);
+        const textContent = buildEmailText(body);
 
         // One individual email per recipient so applicants never see each other.
         const results = [];
@@ -122,7 +94,7 @@ export async function POST(req) {
                         'api-key': process.env.BREVO_API_KEY,
                         'content-type': 'application/json',
                     },
-                    body: JSON.stringify({ sender, to: [recipient], subject, htmlContent }),
+                    body: JSON.stringify({ sender, to: [recipient], subject, htmlContent, textContent }),
                 });
                 if (!response.ok) {
                     const detail = await response.text().catch(() => '');

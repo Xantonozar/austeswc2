@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Bold, CheckCircle2, Loader2, Mail, Search, Send, XCircle } from "lucide-react";
 import toast, { Toaster } from "react-hot-toast";
+import { buildEmailHtml } from "@/lib/mailTemplate";
 
 const TEST_EMAIL = "zadidsalman@gmail.com";
 const MAX_RECIPIENTS = 50;
@@ -30,39 +31,13 @@ We look forward to your participation.
 Best Regards,
 **AUST Environmental and Social Welfare Club**`;
 
-function renderInline(text, keyPrefix) {
-    // Split on **bold** first, then linkify https URLs inside each part.
-    return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) => {
-        const isBold = part.startsWith("**") && part.endsWith("**") && part.length > 4;
-        const content = isBold ? part.slice(2, -2) : part;
-        const nodes = content.split(/(https:\/\/[^\s]+)/g).map((seg, j) =>
-            seg.startsWith("https://") ? (
-                <a key={`${keyPrefix}-${i}-${j}`} href={seg} target="_blank" rel="noreferrer" className="text-emerald-700 underline break-all">
-                    {seg}
-                </a>
-            ) : (
-                <span key={`${keyPrefix}-${i}-${j}`}>{seg}</span>
-            )
-        );
-        return isBold ? <strong key={`${keyPrefix}-${i}`}>{nodes}</strong> : <span key={`${keyPrefix}-${i}`}>{nodes}</span>;
-    });
-}
-
-function Preview({ body }) {
-    const paragraphs = body.split(/\n{2,}/);
+function Preview({ subject, body }) {
+    // Same template the API sends — body is HTML-escaped inside buildEmailHtml.
     return (
-        <div className="text-sm leading-relaxed text-slate-800">
-            {paragraphs.map((para, i) => (
-                <p key={i} className="mb-3 last:mb-0">
-                    {para.split("\n").map((line, j, arr) => (
-                        <span key={j}>
-                            {renderInline(line, `p${i}l${j}`)}
-                            {j < arr.length - 1 && <br />}
-                        </span>
-                    ))}
-                </p>
-            ))}
-        </div>
+        <div
+            className="rounded-2xl overflow-hidden"
+            dangerouslySetInnerHTML={{ __html: buildEmailHtml(subject || "(no subject)", body || "") }}
+        />
     );
 }
 
@@ -354,12 +329,10 @@ export default function MailPage() {
                     </div>
                     <div>
                         <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-2">Preview</h3>
-                        <div className="border border-slate-100 rounded-2xl bg-slate-50/60 p-4">
-                            <p className="text-sm font-black text-slate-900 mb-3">
-                                {mode === "test" && !subject.trim().startsWith("[TEST]") ? `[TEST] ${subject}` : subject}
-                            </p>
-                            <Preview body={body} />
-                        </div>
+                        <Preview
+                            subject={mode === "test" && !subject.trim().startsWith("[TEST]") ? `[TEST] ${subject}` : subject}
+                            body={body}
+                        />
                     </div>
                     <button
                         onClick={handleSend}
