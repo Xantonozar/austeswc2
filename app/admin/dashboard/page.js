@@ -272,6 +272,12 @@ export default function AdminDashboardOverview() {
                             color="bg-violet-600"
                         />
                     )}
+                    <NavCard
+                        title="Mail"
+                        href="/admin/dashboard/mail"
+                        icon={Mail}
+                        color="bg-emerald-600"
+                    />
                     <ActionCard
                         title="Send Eco Frame Email"
                         icon={Mail}
