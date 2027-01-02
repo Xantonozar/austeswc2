@@ -167,6 +167,7 @@ export default function AdminDashboard() {
             'Semester': getSemesterFromDate(m.createdAt) || '-',
             'Transaction ID': m.bkashId || 'N/A',
             'Payment Method': m.paymentMethod || 'Online',
+            'Payment Screenshot': m.paymentScreenshot || 'N/A',
             'Image Link': m.imageUrl || 'No Photo',
             'Joined Date': new Date(m.createdAt).toLocaleDateString(),
             'Joined Time': new Date(m.createdAt).toLocaleTimeString(),
@@ -194,6 +195,7 @@ export default function AdminDashboard() {
                     semester: getSemesterFromDate(m.createdAt) || null,
                     bkashId: m.bkashId || null,
                     paymentMethod: m.paymentMethod || 'Online',
+                    paymentScreenshot: m.paymentScreenshot || null,
                     imageUrl: m.imageUrl || null,
                     createdAt: m.createdAt,
                     createdAtFormatted: new Date(m.createdAt).toLocaleString()
@@ -483,6 +485,14 @@ export default function AdminDashboard() {
                                                     <div className="flex flex-col gap-1">
                                                         <span className="inline-flex items-center w-fit px-2.5 py-0.5 rounded-full bg-pink-50 text-pink-700 border border-pink-200 font-bold text-[10px] uppercase shadow-sm">bKash</span>
                                                         <span className="font-mono text-[10px] text-slate-500">{member.bkashId}</span>
+                                                        {member.paymentScreenshot && (
+                                                            <button type="button" onClick={() => setFullscreenImage(member.paymentScreenshot)}
+                                                                className="flex items-center gap-1.5 w-fit group" title="View payment screenshot">
+                                                                <img src={member.paymentScreenshot} alt="Payment screenshot"
+                                                                    className="w-8 h-11 object-cover rounded border border-pink-200 shadow-sm group-hover:border-pink-400 transition-colors" />
+                                                                <span className="text-[10px] font-semibold text-pink-600 group-hover:underline">Screenshot</span>
+                                                            </button>
+                                                        )}
                                                     </div>
                                                 ) : (
                                                     <span className="inline-flex items-center px-2.5 py-1 rounded-full text-emerald-700 bg-emerald-50 border border-emerald-200 font-bold text-xs shadow-sm">CASH</span>

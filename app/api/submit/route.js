@@ -7,6 +7,22 @@ export async function POST(req) {
 
     const body = await req.json();
 
+    const paymentMethod = body.paymentMethod || 'Online';
+    if (paymentMethod === 'Online') {
+      if (!body.bkashId || !String(body.bkashId).trim()) {
+        return new Response(JSON.stringify({ error: 'validation_error', message: 'bKash Transaction ID is required' }), {
+          status: 422,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (!body.paymentScreenshot || !String(body.paymentScreenshot).trim()) {
+        return new Response(JSON.stringify({ error: 'validation_error', message: 'Payment screenshot is required for bKash' }), {
+          status: 422,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+    }
+
     const existingMember = await Member.findOne({
       $or: [{ studentId: body.studentId }, { email: body.email }],
     });
@@ -36,7 +52,11 @@ export async function POST(req) {
       labGroup: body.labGroup,
       studentId: body.studentId,
       bkashId: body.bkashId || '',
-      paymentMethod: body.paymentMethod || 'Online',
+      paymentMethod,
+      paymentScreenshot: paymentMethod === 'Online' ? body.paymentScreenshot : '',
+      paymentScreenshotPublicId: paymentMethod === 'Online' ? (body.paymentScreenshotPublicId || '') : '',
+      paymentScreenshotName: paymentMethod === 'Online' ? (body.paymentScreenshotName || '') : '',
+      paymentScreenshotType: paymentMethod === 'Online' ? (body.paymentScreenshotType || '') : '',
       reference: body.reference || '',
       imageUrl: body.imageUrl || '',
       publicId: body.publicId || '',

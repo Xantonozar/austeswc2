@@ -58,6 +58,7 @@ const MemberSchema = new mongoose.Schema({
     },
     paymentScreenshotName: String,
     paymentScreenshotType: String,
+    paymentScreenshotPublicId: String,
     reference: {
         type: String,
         trim: true,

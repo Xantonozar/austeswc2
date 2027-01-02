@@ -17,7 +17,7 @@ export async function GET(req) {
         }
 
         await connectDB();
-        const members = await Member.find({}, 'name studentId email phone department yearSemester labGroup paymentMethod bkashId imageUrl createdAt reference recruitmentSemester')
+        const members = await Member.find({}, 'name studentId email phone department yearSemester labGroup paymentMethod bkashId paymentScreenshot paymentScreenshotName paymentScreenshotType paymentScreenshotPublicId imageUrl createdAt reference recruitmentSemester')
             .sort({ createdAt: -1 })
             .lean();
 

@@ -7,7 +7,7 @@ import { motion } from 'framer-motion';
 import {
     CheckCircle2, Leaf, User, BookOpen,
     CreditCard, ChevronRight, Upload,
-    Loader2, ArrowLeft, Smartphone, AlertCircle
+    Loader2, ArrowLeft, Smartphone, AlertCircle, X
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -39,6 +39,12 @@ export default function JoinPage() {
     const [imagePublicId, setImagePublicId] = useState('');
     const [isUploadingImage, setIsUploadingImage] = useState(false);
     const [uploadError, setUploadError] = useState('');
+    const [screenshotUrl, setScreenshotUrl] = useState('');
+    const [screenshotPublicId, setScreenshotPublicId] = useState('');
+    const [screenshotName, setScreenshotName] = useState('');
+    const [screenshotType, setScreenshotType] = useState('');
+    const [isUploadingScreenshot, setIsUploadingScreenshot] = useState(false);
+    const [screenshotError, setScreenshotError] = useState('');
     const [isDuplicateStudentId, setIsDuplicateStudentId] = useState(false);
     const [isDuplicateEmail, setIsDuplicateEmail] = useState(false);
     const [checkingDuplicate, setCheckingDuplicate] = useState(false);
@@ -50,6 +56,7 @@ export default function JoinPage() {
 
     const router = useRouter();
     const fileInputRef = useRef(null);
+    const screenshotInputRef = useRef(null);
 
     const departments = ["CSE", "EEE", "CE", "ME", "IPE", "TE", "Architecture", "BBA"];
     const yearOptions = ["1-1", "1-2", "2-1", "2-2", "3-1", "3-2", "4-1", "4-2", "5-1", "5-2"];
@@ -188,6 +195,74 @@ export default function JoinPage() {
         }
     };
 
+    const handleScreenshotChange = async (e) => {
+        const file = e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+
+        if (!['image/jpeg', 'image/png'].includes(file.type)) {
+            setScreenshotError('Only JPEG/PNG allowed for payment screenshot');
+            return;
+        }
+
+        if (file.size > 5 * 1024 * 1024) {
+            setScreenshotError('Payment screenshot must be under 5MB');
+            return;
+        }
+
+        setIsUploadingScreenshot(true);
+        setScreenshotError('');
+        setScreenshotUrl('');
+        setScreenshotPublicId('');
+        setScreenshotName('');
+        setScreenshotType('');
+
+        try {
+            const signRes = await fetch('/api/cloudinary/sign', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ folder: 'eswc_member_payments' })
+            });
+            const signData = await signRes.json();
+            if (!signRes.ok) throw new Error('Failed to secure upload signature');
+
+            const formData = new FormData();
+            formData.append('file', file);
+            formData.append('folder', signData.folder);
+            formData.append('timestamp', signData.timestamp);
+            formData.append('api_key', signData.apiKey);
+            formData.append('signature', signData.signature);
+
+            const uploadRes = await fetch(
+                `https://api.cloudinary.com/v1_1/${signData.cloudName}/image/upload`,
+                { method: 'POST', body: formData }
+            );
+
+            if (!uploadRes.ok) throw new Error('Upload failed');
+
+            const result = await uploadRes.json();
+            setScreenshotUrl(result.secure_url);
+            setScreenshotPublicId(result.public_id);
+            setScreenshotName(file.name);
+            setScreenshotType(file.type);
+            setScreenshotError('');
+        } catch (err) {
+            setScreenshotError('Failed to upload payment screenshot. Please try again');
+        } finally {
+            setIsUploadingScreenshot(false);
+        }
+    };
+
+    const removeScreenshot = (e) => {
+        e.stopPropagation();
+        setScreenshotUrl('');
+        setScreenshotPublicId('');
+        setScreenshotName('');
+        setScreenshotType('');
+        setScreenshotError('');
+        if (screenshotInputRef.current) screenshotInputRef.current.value = '';
+    };
+
     // Field-level validation
     const validateField = (name) => {
         switch (name) {
@@ -212,6 +287,7 @@ export default function JoinPage() {
             case 'yearSemester': return !form.yearSemester ? 'Please select year & semester' : '';
             case 'labGroup': return form.department !== 'BBA' && !form.labGroup ? 'Please select your lab group' : '';
             case 'bkashId': return form.paymentMethod === 'Online' && !form.bkashId.trim() ? 'Transaction ID is required' : '';
+            case 'paymentScreenshot': return form.paymentMethod === 'Online' && !screenshotUrl ? 'Payment screenshot is required for bKash' : '';
             case 'agreeToTerms': return !form.agreeToTerms ? 'You must agree to the terms' : '';
             default: return '';
         }
@@ -220,7 +296,7 @@ export default function JoinPage() {
     // Validate all fields
     const validateAll = () => {
         const newErrors = {};
-        ['name', 'phone', 'email', 'studentId', 'department', 'yearSemester', 'labGroup', 'bkashId', 'agreeToTerms'].forEach(f => {
+        ['name', 'phone', 'email', 'studentId', 'department', 'yearSemester', 'labGroup', 'bkashId', 'paymentScreenshot', 'agreeToTerms'].forEach(f => {
             const err = validateField(f);
             if (err) newErrors[f] = err;
         });
@@ -229,18 +305,19 @@ export default function JoinPage() {
         setTouched({
             name: true, phone: true, email: true, studentId: true,
             department: true, yearSemester: true, labGroup: true,
-            bkashId: true, agreeToTerms: true, photo: true
+            bkashId: true, paymentScreenshot: true, agreeToTerms: true, photo: true
         });
         return newErrors;
     };
 
     // Compute errors for display
     const displayErrors = {};
-    ['name', 'phone', 'email', 'studentId', 'department', 'yearSemester', 'labGroup', 'bkashId', 'agreeToTerms'].forEach(f => {
+    ['name', 'phone', 'email', 'studentId', 'department', 'yearSemester', 'labGroup', 'bkashId', 'paymentScreenshot', 'agreeToTerms'].forEach(f => {
         if (touched[f]) displayErrors[f] = validateField(f);
     });
     if (touched.photo && !imageUrl && !isUploadingImage) displayErrors.photo = 'Profile photo is required';
     if (uploadError) displayErrors.photo = uploadError;
+    if (screenshotError && form.paymentMethod === 'Online') displayErrors.paymentScreenshot = screenshotError;
 
     const isFormValid =
         form.name.trim() &&
@@ -252,9 +329,10 @@ export default function JoinPage() {
         form.department &&
         form.yearSemester &&
         (form.department === 'BBA' || form.labGroup) &&
-        (form.paymentMethod === 'Cash' || form.bkashId.trim()) &&
+        (form.paymentMethod === 'Cash' || (form.bkashId.trim() && screenshotUrl)) &&
         imageUrl &&
         !isUploadingImage &&
+        !isUploadingScreenshot &&
         form.agreeToTerms &&
         !loading;
 
@@ -289,6 +367,12 @@ export default function JoinPage() {
                 studentId: form.studentId.trim().toUpperCase(),
                 bkashId: form.paymentMethod === 'Online' ? form.bkashId.trim() : '',
                 paymentMethod: form.paymentMethod,
+                ...(form.paymentMethod === 'Online' ? {
+                    paymentScreenshot: screenshotUrl,
+                    paymentScreenshotPublicId: screenshotPublicId,
+                    paymentScreenshotName: screenshotName,
+                    paymentScreenshotType: screenshotType
+                } : {}),
                 reference: form.reference.trim(),
                 imageUrl,
                 publicId: imagePublicId
@@ -603,12 +687,54 @@ export default function JoinPage() {
 
                         <div className="space-y-4">
                             {form.paymentMethod === 'Online' && (
+                                <>
                                 <div>
                                     <label className="block text-sm font-semibold text-slate-700 mb-1.5 ml-1">bKash Transaction ID *</label>
                                     <input name="bkashId" value={form.bkashId} onChange={handleChange} onBlur={() => handleBlur('bkashId')}
                                         className={inputClass('bkashId') + ' font-mono uppercase'} placeholder="TRX123456" />
                                     <FieldError name="bkashId" />
                                 </div>
+
+                                <div>
+                                    <label className="block text-sm font-semibold text-slate-700 mb-1.5 ml-1">Payment Screenshot *</label>
+                                    <div onClick={() => !isUploadingScreenshot && screenshotInputRef.current?.click()}
+                                        className={`w-full py-4 px-4 rounded-xl border-2 border-dashed transition-all cursor-pointer flex flex-col items-center justify-center gap-2 text-center group ${
+                                            screenshotUrl ? 'border-pink-500 bg-pink-50/50' : isUploadingScreenshot ? 'border-blue-400 bg-blue-50/30' : displayErrors.paymentScreenshot ? 'border-red-300 bg-red-50/30' : 'border-slate-300 hover:border-pink-400 hover:bg-slate-50'
+                                        }`}>
+                                        {isUploadingScreenshot ? (
+                                            <>
+                                                <Loader2 className="w-10 h-10 text-blue-400 animate-spin" />
+                                                <span className="text-sm font-medium text-blue-600">Uploading payment screenshot...</span>
+                                            </>
+                                        ) : screenshotUrl ? (
+                                            <>
+                                                <div className="relative">
+                                                    <img src={screenshotUrl} className="h-28 max-w-full rounded-lg object-contain border border-pink-100 bg-white shadow-md mx-auto" alt="Payment screenshot preview" />
+                                                    <button type="button" onClick={removeScreenshot} title="Remove screenshot"
+                                                        className="absolute -top-2 -right-2 bg-white border border-slate-200 text-slate-500 hover:text-red-500 hover:border-red-200 p-1 rounded-full shadow-sm transition-colors">
+                                                        <X className="w-3.5 h-3.5" />
+                                                    </button>
+                                                </div>
+                                                <span className="text-sm font-medium text-pink-700">Screenshot uploaded successfully</span>
+                                                {screenshotName && <span className="text-xs text-slate-400 max-w-full truncate">{screenshotName}</span>}
+                                                <span className="text-xs text-slate-400">Click to replace</span>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center group-hover:bg-white transition-colors">
+                                                    <Upload className="w-6 h-6 text-slate-400 group-hover:text-pink-500 transition-colors" />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <p className="text-sm font-medium text-slate-700">Click to upload payment screenshot</p>
+                                                    <p className="text-xs text-slate-400">JPG, PNG · Max 5MB</p>
+                                                </div>
+                                            </>
+                                        )}
+                                    </div>
+                                    <input ref={screenshotInputRef} type="file" className="hidden" accept="image/jpeg,image/png" onChange={handleScreenshotChange} />
+                                    <FieldError name="paymentScreenshot" />
+                                </div>
+                                </>
                             )}
 
                             <div>
@@ -670,9 +796,9 @@ export default function JoinPage() {
                         </label>
                         <FieldError name="agreeToTerms" />
 
-                        <button type="submit" disabled={loading || isUploadingImage}
+                        <button type="submit" disabled={loading || isUploadingImage || isUploadingScreenshot}
                             className={`w-full text-white text-lg font-bold py-4 rounded-xl shadow-lg flex items-center justify-center gap-2 transition-all transform mt-4 ${
-                                !(loading || isUploadingImage)
+                                !(loading || isUploadingImage || isUploadingScreenshot)
                                     ? 'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 shadow-emerald-600/30 hover:-translate-y-1 active:scale-[0.98]'
                                     : 'bg-emerald-400 cursor-not-allowed opacity-70'
                             }`}>
@@ -680,6 +806,8 @@ export default function JoinPage() {
                                 <><Loader2 className="w-6 h-6 animate-spin" /> Submitting...</>
                             ) : isUploadingImage ? (
                                 <><Loader2 className="w-6 h-6 animate-spin" /> Uploading Photo...</>
+                            ) : isUploadingScreenshot ? (
+                                <><Loader2 className="w-6 h-6 animate-spin" /> Uploading Screenshot...</>
                             ) : (
                                 <>Complete Registration <ChevronRight className="w-5 h-5" /></>
                             )}
