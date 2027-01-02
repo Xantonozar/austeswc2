@@ -34,14 +34,17 @@ export async function POST(req) {
       });
     }
 
-    // Auto-detect recruitment semester from server time
+    // Auto-detect recruitment semester from server time.
+    // Same rule as the admin dashboard (components/dashboard/SemesterTabs.js
+    // getSemesterFromDate): Jun-Nov -> Fall of previous year,
+    // Dec -> Spring of that year, Jan-May -> Spring of previous year.
     const now = new Date();
-    const month = now.getMonth() + 1;
+    const month = now.getMonth(); // 0-indexed
     const year = now.getFullYear();
     let recruitmentSemester;
-    if (month >= 6 && month <= 11) recruitmentSemester = `Fall ${year}`;
-    else if (month === 12) recruitmentSemester = `Spring ${year + 1}`;
-    else recruitmentSemester = `Spring ${year}`;
+    if (month >= 5 && month <= 10) recruitmentSemester = `Fall ${year - 1}`;
+    else if (month >= 11) recruitmentSemester = `Spring ${year}`;
+    else recruitmentSemester = `Spring ${year - 1}`;
 
     const memberData = {
       name: body.name,
